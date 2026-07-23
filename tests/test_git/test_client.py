@@ -36,6 +36,7 @@ def local_repo():
         yield repo_path
 
 
+@pytest.mark.network
 def test_get_branches(git_client, sample_repo_url):
     branches = git_client.get_branches(sample_repo_url)
     assert isinstance(branches, list)
@@ -43,6 +44,7 @@ def test_get_branches(git_client, sample_repo_url):
     assert all(isinstance(b, str) for b in branches)
 
 
+@pytest.mark.network
 def test_clone(git_client, sample_repo_url):
     with TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         clone_path = Path(tmpdir) / "cloned"

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from jforge.config import LocalConfigManager
-from jforge.dto.config import LocalConfig, TemplateRepository
+from jforge.dto.config import LocalConfig, GitRepositoryMeta
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def test_config_creates_file_with_defaults(manager, temp_dir):
 
 def test_config_loads_existing_file(temp_dir, monkeypatch):
     existing = LocalConfig(
-        repositories=[TemplateRepository(url="https://example.com", type="git")]
+        repositories=[GitRepositoryMeta(url="https://example.com")]
     )
     (temp_dir / "config.json").write_text(existing.model_dump_json())
 
@@ -48,7 +48,7 @@ def test_config_loads_existing_file(temp_dir, monkeypatch):
 
 def test_save_persists_changes(manager, temp_dir):
     manager.config.repositories.append(
-        TemplateRepository(url="https://github.com/test", type="git", description="Test")
+        GitRepositoryMeta(url="https://github.com/test", description="Test")
     )
     manager.save(manager.config)
 

@@ -1,0 +1,26 @@
+[project]
+name = "jforge"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "kiortir", email = "kiortir@yandex.ru" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "jinja2>=3.1.6",
+    "loguru>=0.7.3",
+    "platformdirs>=4.0",
+    "pydantic>=2.13.4",
+    "pydantic-settings>=2.14.2",
+    "pygit>=0.1",
+    "pyyaml>=6.0.3",
+    "typer>=0.27.0",
+]
+
+[project.scripts]
+jforge = "jforge:main"
+
+[build-system]
+requires = ["uv_build>=0.11.15,<0.12.0"]
+build-backend = "uv_build"

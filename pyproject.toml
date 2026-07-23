@@ -13,8 +13,9 @@ dependencies = [
     "platformdirs>=4.0",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.14.2",
-    "pygit>=0.1",
+    "pygit2>=1.14",
     "pyyaml>=6.0.3",
+    "questionary>=2.1.1",
     "typer>=0.27.0",
 ]
 

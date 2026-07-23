@@ -45,7 +45,8 @@ class CredentialKeyring:
         stored = keyring.get_password(self.service_name, "__all__")
         if stored:
             data = json.loads(stored)
-            return {url: GitCredentials.model_validate(creds) for url, creds in data.items()}
+            adapter = TypeAdapter(GitCredentials)
+            return {url: adapter.validate_python(creds) for url, creds in data.items()}
         return {}
 
     def get_credentials(self, url: str) -> GitCredentials | None:

@@ -48,6 +48,21 @@ def test_resolve_git_url_forms(service, url):
     assert meta.branch is None
 
 
+def test_get_registered_round_trip(service, tmp_path):
+    meta = LocalRepositoryMeta(path=tmp_path / "tpl")
+    service.repository_manager.add(meta)
+    assert service.get_registered() == (meta,)
+
+
+def test_resolve_dir_check_precedes_url_check(service, tmp_path, monkeypatch):
+    folder = tmp_path / "existing-dir"
+    folder.mkdir()
+    monkeypatch.setattr("jforge.service.generation._looks_like_git_url", lambda _: True)
+    meta = service.resolve_template_meta(str(folder))
+    assert isinstance(meta, LocalRepositoryMeta)
+    assert meta.path == Path(str(folder))
+
+
 def test_resolve_invalid_raises(service, tmp_path):
     with pytest.raises(InvalidTemplateSourceException):
         service.resolve_template_meta(str(tmp_path / "missing"))

@@ -1,6 +1,9 @@
 import typer
 
 from jforge.cli.prompts.repository.entrypoint import select_repo
+from jforge.config.local_config import LocalConfigManager
+from jforge.exceptions.repository import RepositoryAlreadyExists
+from jforge.service.repository_manager import RepositoryManager
 
 app = typer.Typer()
 
@@ -10,5 +13,10 @@ def add():
     """
     Добавить репозиторий шаблона
     """
-    repo_type = select_repo()
-    typer.echo(repo_type)
+    meta = select_repo()
+    try:
+        RepositoryManager(LocalConfigManager()).add(meta)
+    except RepositoryAlreadyExists:
+        typer.echo("Такой репозиторий уже добавлен")
+        raise typer.Exit(1)
+    typer.echo("Репозиторий добавлен")

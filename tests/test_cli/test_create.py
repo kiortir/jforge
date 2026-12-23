@@ -1,0 +1,134 @@
+import pytest
+from typer.testing import CliRunner
+
+from jforge.main import app
+
+
+@pytest.fixture
+def config_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "jforge.config.local_config.user_data_dir", lambda _: str(tmp_path / "data")
+    )
+    return tmp_path / "data"
+
+
+@pytest.fixture
+def template(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_text(
+        "meta:\n"
+        "  name: demo\n"
+        "variables:\n"
+        "  - name: service_name\n"
+        "    prompt: Название сервиса\n"
+        "  - name: port\n"
+        '    default: "8080"\n',
+        encoding="utf-8",
+    )
+    (root / "{{ service_name }}").mkdir()
+    (root / "{{ service_name }}" / "app.py").write_text("port={{ port }}\n", encoding="utf-8")
+    return root
+
+
+def test_create_noninteractive_success(config_dir, template, tmp_path):
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app,
+        ["create", str(template), str(dest), "--set", "service_name=svc", "--set", "port=9000"],
+    )
+    assert result.exit_code == 0, result.output
+    assert (dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=9000\n"
+    assert "Проект создан" in result.output
+
+
+def test_create_var_with_default_not_asked(config_dir, template, tmp_path):
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(app, ["create", str(template), str(dest), "--set", "service_name=svc"])
+    assert result.exit_code == 0, result.output
+    assert (dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=8080\n"
+
+
+def test_create_missing_value_without_default_fails(config_dir, tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_text("meta:\n  name: t\nvariables:\n  - name: a\n", encoding="utf-8")
+    (root / "f.txt").write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(app, ["create", str(root), str(tmp_path / "dest")])
+    assert result.exit_code == 1
+    assert "a" in result.output
+
+
+def test_create_malformed_set_flag(config_dir, template, tmp_path):
+    result = CliRunner().invoke(app, ["create", str(template), str(tmp_path / "dest"), "--set", "noequals"])
+    assert result.exit_code == 1
+    assert "KEY=VALUE" in result.output
+
+
+def test_create_unknown_set_variable(config_dir, template, tmp_path):
+    result = CliRunner().invoke(app, ["create", str(template), str(tmp_path / "dest"), "--set", "nope=1"])
+    assert result.exit_code == 1
+    assert "nope" in result.output
+
+
+def test_create_without_template_and_no_registered(config_dir, tmp_path):
+    result = CliRunner().invoke(app, ["create"])
+    assert result.exit_code == 1
+    assert "jforge repo add" in result.output
+
+
+def test_create_unresolvable_template_source(config_dir, tmp_path):
+    result = CliRunner().invoke(
+        app, ["create", str(tmp_path / "missing-template"), str(tmp_path / "dest")]
+    )
+    assert result.exit_code == 1
+    assert "не является существующей папкой" in result.output
+
+
+def test_create_dest_prompt_when_dest_omitted(config_dir, template, tmp_path, monkeypatch):
+    import questionary
+
+    dest = tmp_path / "dest"
+
+    class FakePath:
+        def __init__(self, message, **kwargs):
+            pass
+
+        def ask(self):
+            return str(dest)
+
+    monkeypatch.setattr(questionary, "path", lambda *a, **k: FakePath(*a, **k))
+    result = CliRunner().invoke(
+        app, ["create", str(template), "--set", "service_name=svc", "--set", "port=1"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (dest / "svc" / "app.py").exists()
+
+
+def test_create_from_registered_repository(config_dir, template, tmp_path, monkeypatch):
+    import questionary
+
+    from jforge.config.local_config import LocalConfigManager
+    from jforge.dto.config.repository import LocalRepositoryMeta
+    from jforge.service.repository_manager import RepositoryManager
+
+    meta = LocalRepositoryMeta(path=template)
+    RepositoryManager(LocalConfigManager()).add(meta)
+    dest = tmp_path / "dest"
+
+    class FakePath:
+        def __init__(self, message, **kwargs):
+            pass
+
+        def ask(self):
+            return str(dest)
+
+    monkeypatch.setattr(questionary, "path", lambda *a, **k: FakePath(*a, **k))
+    monkeypatch.setattr(
+        "jforge.cli.commands.create.select_registered_repository", lambda metas: meta
+    )
+    result = CliRunner().invoke(
+        app, ["create", "--set", "service_name=svc", "--set", "port=1"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "dest" / "svc" / "app.py").exists()

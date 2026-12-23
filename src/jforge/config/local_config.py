@@ -12,6 +12,10 @@ class LocalConfigManager:
         self._config: LocalConfig | None = None
 
     @property
+    def data_dir(self) -> Path:
+        return self._dir
+
+    @property
     def config(self) -> LocalConfig:
         if self._config is None:
             self._config = self._load_or_create()

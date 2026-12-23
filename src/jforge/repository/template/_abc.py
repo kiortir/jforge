@@ -10,5 +10,5 @@ class TemplateRepository(ABC):
         raise NotImplementedError()
 
     @abstractmethod
-    def __exit__(self):
+    def __exit__(self, exc_type, exc, tb) -> None:
         raise NotImplementedError()

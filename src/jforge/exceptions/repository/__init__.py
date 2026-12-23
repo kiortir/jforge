@@ -1,4 +1,5 @@
 from .repository_not_found import RepositoryNotFound
 from .repository_already_exists import RepositoryAlreadyExists
+from .template_source_not_found import TemplateSourceNotFoundException
 
-__all__ = ("RepositoryNotFound", "RepositoryAlreadyExists")
+__all__ = ("RepositoryNotFound", "RepositoryAlreadyExists", "TemplateSourceNotFoundException")

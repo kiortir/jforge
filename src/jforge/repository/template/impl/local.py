@@ -1,6 +1,9 @@
+import shutil
+import tempfile
 from pathlib import Path
 
 from jforge.dto.config.repository import LocalRepositoryMeta
+from jforge.exceptions.repository import TemplateSourceNotFoundException
 from jforge.template.template import ProjectTemplate
 
 from .._abc import TemplateRepository
@@ -17,16 +20,35 @@ class LocalTemplateRepository(TemplateRepository):
         self.meta = meta
         self.app_folder_path = app_folder_path
         self.cache_namespace = cache_namespace
+        self._temp_path: Path | None = None
 
     @property
-    def _cache_path(self):
-        path = self.app_folder_path / self.cache_namespace / str(self.meta.id)
-        if not path.exists():
-            raise RuntimeError("Шаблон не обнаружен по сохранённому пути")
-        return path
+    def _cache_path(self) -> Path:
+        return self.app_folder_path / self.cache_namespace / str(self.meta.id)
 
     def __enter__(self) -> ProjectTemplate:
-        return ProjectTemplate(self._cache_path)
+        source_path = self.meta.path
+        if not source_path.is_dir():
+            raise TemplateSourceNotFoundException(source_path)
+        self._refresh_cache(source_path)
+        self._temp_path = Path(tempfile.mkdtemp())
+        shutil.copytree(
+            self._cache_path,
+            self._temp_path,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".git"),
+        )
+        return ProjectTemplate(self._temp_path)
 
-    def __exit__(self):
-        pass
+    def _refresh_cache(self, source_path: Path) -> None:
+        # Refresh-on-use: rebuild the cache as a full copy of the source.
+        # The source itself is only ever read, never modified.
+        cache_path = self._cache_path
+        if cache_path.exists():
+            shutil.rmtree(cache_path)
+        shutil.copytree(source_path, cache_path)
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._temp_path is not None:
+            shutil.rmtree(self._temp_path)
+            self._temp_path = None

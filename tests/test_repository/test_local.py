@@ -1,0 +1,81 @@
+from pathlib import Path
+
+import pytest
+
+from jforge.dto.config.repository import LocalRepositoryMeta
+from jforge.exceptions.repository import TemplateSourceNotFoundException
+from jforge.repository.template.impl.local import LocalTemplateRepository
+
+
+@pytest.fixture
+def layout(tmp_path):
+    source = tmp_path / "source"
+    (source / "src").mkdir(parents=True)
+    (source / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (source / "src" / "app.py.txt").write_text("name={{ service_name }}\n", encoding="utf-8")
+    return source, tmp_path / "data"
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_first_entry_populates_cache_and_yields_temp_copy(layout):
+    source, data_dir = layout
+    meta = LocalRepositoryMeta(path=source)
+    with LocalTemplateRepository(meta, data_dir) as template:
+        cache = data_dir / "local" / str(meta.id)
+        assert cache.is_dir()
+        assert (cache / "src" / "app.py.txt").exists()
+        assert template.path != cache
+        assert (template.path / "src" / "app.py.txt").exists()
+
+
+def test_source_untouched_after_context(layout):
+    source, data_dir = layout
+    before = snapshot(source)
+    with LocalTemplateRepository(LocalRepositoryMeta(path=source), data_dir):
+        pass
+    assert snapshot(source) == before
+
+
+def test_refresh_picks_up_source_changes(layout):
+    source, data_dir = layout
+    meta = LocalRepositoryMeta(path=source)
+    with LocalTemplateRepository(meta, data_dir):
+        pass
+    (source / "src" / "app.py.txt").write_text("updated\n", encoding="utf-8")
+    with LocalTemplateRepository(meta, data_dir) as template:
+        assert (template.path / "src" / "app.py.txt").read_text(encoding="utf-8") == "updated\n"
+
+
+def test_temp_copy_removed_after_exit(layout):
+    source, data_dir = layout
+    meta = LocalRepositoryMeta(path=source)
+    with LocalTemplateRepository(meta, data_dir) as template:
+        temp = template.path
+    assert not temp.exists()
+
+
+def test_git_directory_excluded_from_temp_copy(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / ".git").mkdir()
+    (source / ".git" / "HEAD").write_text("ref\n", encoding="utf-8")
+    (source / "file.txt").write_text("x", encoding="utf-8")
+    meta = LocalRepositoryMeta(path=source)
+    with LocalTemplateRepository(meta, tmp_path / "data") as template:
+        assert not (template.path / ".git").exists()
+        assert (template.path / "file.txt").exists()
+
+
+def test_missing_source_raises(layout):
+    source, data_dir = layout
+    meta = LocalRepositoryMeta(path=data_dir / "nope")
+    with pytest.raises(TemplateSourceNotFoundException):
+        with LocalTemplateRepository(meta, data_dir):
+            pass

@@ -121,6 +121,19 @@ def test_dest_inside_template_raises(tmp_path):
         render_template(root, dest, {})
 
 
+def test_dest_equal_to_template_raises(template):
+    before = sorted(
+        path.relative_to(template).as_posix() for path in template.rglob("*")
+    )
+    message = (
+        f"Целевая папка '{template}' находится внутри папки шаблона '{template}'"
+    )
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
+        render_template(template, template, {"service_name": "svc", "port": "8080"})
+    after = sorted(path.relative_to(template).as_posix() for path in template.rglob("*"))
+    assert after == before
+
+
 class _FailsOnSecondRender:
 
     def __init__(self):
@@ -169,3 +182,32 @@ def test_failed_render_keeps_existing_empty_dest_and_retry_succeeds(tmp_path):
     render_template(root, dest, {"value": "svc"})
     assert (dest / "a.txt").read_text(encoding="utf-8") == "svc\n"
     assert (dest / "b.txt").read_text(encoding="utf-8") == "svc\n"
+
+
+def test_failed_render_removes_newly_created_ancestor_dirs(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    dest = tmp_path / "projects" / "nested" / "dest"
+
+    with pytest.raises(TemplateRenderException):
+        render_template(root, dest, {"value": _FailsOnSecondRender()})
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["template"]
+
+
+def test_failed_render_keeps_preexisting_ancestor_but_removes_created(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    dest = projects / "nested" / "dest"
+
+    with pytest.raises(TemplateRenderException):
+        render_template(root, dest, {"value": _FailsOnSecondRender()})
+
+    assert projects.is_dir()
+    assert sorted(path.name for path in projects.iterdir()) == []

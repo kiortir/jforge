@@ -65,7 +65,7 @@ class GitTemplateRepository(TemplateRepository):
                 self._git_client.pull(cache_path, credentials)
             except Exception:
                 logger.warning(
-                    "Не удалось обновить кэш репозитория {url}, используется сохранённый кэш",
+                    "Failed to refresh repository cache {url}; using the saved cache",
                     url=self.meta.url,
                 )
             return
@@ -86,7 +86,9 @@ class GitTemplateRepository(TemplateRepository):
 
     @staticmethod
     def _remove_path(path: Path) -> None:
-        if path.is_dir():
+        if path.is_symlink():
+            path.unlink(missing_ok=True)
+        elif path.is_dir():
             shutil.rmtree(path, ignore_errors=True)
         elif path.exists():
             path.unlink(missing_ok=True)

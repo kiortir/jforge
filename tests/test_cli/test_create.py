@@ -1,7 +1,32 @@
+from pathlib import Path
+
 import pytest
 from typer.testing import CliRunner
 
+import jforge.cli.commands.create as create_module
+from jforge.exceptions.manifest import (
+    IllegalManifestExtension,
+    InvalidManifestException,
+    MultipleManifestException,
+    NoManifestException,
+)
+from jforge.exceptions.prompt import (
+    MissingVariableValueException,
+    UnknownVariableException,
+)
+from jforge.exceptions.repository import (
+    RepositoryBranchCheckoutException,
+    RepositoryCloneException,
+    TemplateSourceNotFoundException,
+)
+from jforge.exceptions.template import (
+    DestinationInsideTemplateSourceException,
+    DestinationNotEmptyException,
+    InvalidTemplateSourceException,
+    TemplateRenderException,
+)
 from jforge.main import app
+from jforge.service.generation import GenerationService
 
 
 class FakePath:
@@ -132,6 +157,36 @@ def test_create_dest_inside_source_rejected_and_source_untouched(
     assert _snapshot(template) == before
 
 
+def test_create_dest_equal_to_source_rejected_and_source_untouched(
+    config_dir, template, tmp_path
+):
+    before_files = _snapshot(template)
+    before_tree = sorted(
+        path.relative_to(template).as_posix() for path in template.rglob("*")
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(template),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "Целевая папка" in result.output
+    assert "не может совпадать с исходной папкой шаблона" in result.output
+    assert str(template) in result.output
+    assert _snapshot(template) == before_files
+    assert (
+        sorted(path.relative_to(template).as_posix() for path in template.rglob("*"))
+        == before_tree
+    )
+
+
 def test_create_unresolvable_template_source(config_dir, tmp_path):
     result = CliRunner().invoke(
         app, ["create", str(tmp_path / "missing-template"), str(tmp_path / "dest")]
@@ -231,3 +286,154 @@ def test_create_dest_prompt_cancelled(config_dir, template, tmp_path, monkeypatc
     )
     assert result.exit_code == 1
     assert "Отменено" in result.output
+
+
+class _RaisingRepository:
+    def __init__(self, exc):
+        self._exc = exc
+
+    def __enter__(self):
+        raise self._exc
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+_DOMAIN_EXCEPTION_CASES = (
+    (
+        "NoManifestException",
+        lambda: NoManifestException(),
+        GenerationService,
+        "get_variable_specs",
+        False,
+    ),
+    (
+        "MultipleManifestException",
+        lambda: MultipleManifestException("несколько манифестов"),
+        GenerationService,
+        "get_variable_specs",
+        False,
+    ),
+    (
+        "InvalidManifestException",
+        lambda: InvalidManifestException(Path("manifest.yml"), "битый манифест"),
+        GenerationService,
+        "get_variable_specs",
+        False,
+    ),
+    (
+        "IllegalManifestExtension",
+        lambda: IllegalManifestExtension(),
+        GenerationService,
+        "get_variable_specs",
+        False,
+    ),
+    (
+        "InvalidTemplateSourceException",
+        lambda: InvalidTemplateSourceException("нет-источника"),
+        GenerationService,
+        "resolve_template_meta",
+        False,
+    ),
+    (
+        "DestinationInsideTemplateSourceException",
+        lambda: DestinationInsideTemplateSourceException(
+            Path("dest-путь"), Path("src-путь")
+        ),
+        GenerationService,
+        "ensure_dest_not_in_source",
+        False,
+    ),
+    (
+        "DestinationNotEmptyException",
+        lambda: DestinationNotEmptyException(Path("dest-путь")),
+        GenerationService,
+        "generate",
+        False,
+    ),
+    (
+        "TemplateRenderException",
+        lambda: TemplateRenderException("ошибка рендера"),
+        GenerationService,
+        "generate",
+        False,
+    ),
+    (
+        "TemplateSourceNotFoundException",
+        lambda: TemplateSourceNotFoundException(Path("нет-папки")),
+        create_module,
+        "open_repository",
+        True,
+    ),
+    (
+        "RepositoryCloneException",
+        lambda: RepositoryCloneException("https://example.invalid/repo.git"),
+        create_module,
+        "open_repository",
+        True,
+    ),
+    (
+        "RepositoryBranchCheckoutException",
+        lambda: RepositoryBranchCheckoutException(
+            "main", "https://example.invalid/repo.git"
+        ),
+        create_module,
+        "open_repository",
+        True,
+    ),
+    (
+        "UnknownVariableException",
+        lambda: UnknownVariableException("неизвестная переменная"),
+        create_module,
+        "ask_variables",
+        False,
+    ),
+    (
+        "MissingVariableValueException",
+        lambda: MissingVariableValueException("переменная не задана"),
+        create_module,
+        "ask_variables",
+        False,
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("make_exception", "owner", "attr", "via_enter"),
+    [case[1:] for case in _DOMAIN_EXCEPTION_CASES],
+    ids=[case[0] for case in _DOMAIN_EXCEPTION_CASES],
+)
+def test_domain_exception_is_echoed_and_exits_1(
+    config_dir,
+    template,
+    tmp_path,
+    monkeypatch,
+    make_exception,
+    owner,
+    attr,
+    via_enter,
+):
+    exc = make_exception()
+    if via_enter:
+        monkeypatch.setattr(owner, attr, lambda *a, **k: _RaisingRepository(exc))
+    else:
+
+        def raiser(*args, **kwargs):
+            raise exc
+
+        monkeypatch.setattr(owner, attr, raiser)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(tmp_path / "dest"),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert result.exit_code == 1
+    assert str(exc) in result.output

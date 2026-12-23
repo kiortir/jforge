@@ -16,20 +16,22 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
     template_path = Path(template_path)
     dest = Path(dest)
 
-    if dest.is_dir() and any(dest.iterdir()):
-        raise DestinationNotEmptyException(dest)
-
-    if template_path in dest.parents:
+    template_root = template_path.resolve()
+    dest_resolved = dest.resolve()
+    if dest_resolved.is_relative_to(template_root):
         raise TemplateRenderException(
             f"Целевая папка '{dest}' находится внутри папки шаблона '{template_path}'"
         )
+
+    if dest.is_dir() and any(dest.iterdir()):
+        raise DestinationNotEmptyException(dest)
 
     if dest.exists() and not dest.is_dir():
         raise TemplateRenderException(
             f"Не удалось создать папку {dest}: путь уже занят файлом"
         )
 
-    staging = _create_staging_dir(dest)
+    staging, created_ancestors = _create_staging_dir(dest)
     try:
         for source in template_path.rglob("*"):
             rel = source.relative_to(template_path)
@@ -47,17 +49,38 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
         _move_into_place(staging, dest)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
+        _remove_created_ancestors(created_ancestors)
         raise
 
     return dest
 
 
-def _create_staging_dir(dest: Path) -> Path:
+def _create_staging_dir(dest: Path) -> tuple[Path, tuple[Path, ...]]:
+    created: list[Path] = []
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        return Path(tempfile.mkdtemp(prefix=".jforge-staging-", dir=dest.parent))
+        missing: list[Path] = []
+        parent = dest.parent
+        while not parent.exists():
+            missing.append(parent)
+            if parent == parent.parent:
+                break
+            parent = parent.parent
+        for directory in reversed(missing):
+            directory.mkdir()
+            created.append(directory)
+        staging = Path(tempfile.mkdtemp(prefix=".jforge-staging-", dir=dest.parent))
+        return staging, tuple(created)
     except OSError as exc:
+        _remove_created_ancestors(created)
         raise TemplateRenderException(f"Не удалось создать папку {dest}: {exc}") from exc
+
+
+def _remove_created_ancestors(created: tuple[Path, ...] | list[Path]) -> None:
+    for directory in reversed(created):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
 
 
 def _move_into_place(staging: Path, dest: Path) -> None:

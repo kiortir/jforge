@@ -74,6 +74,33 @@ def test_offline_uses_cached_copy(remote, tmp_path):
         assert (template.path / "app.txt").exists()
 
 
+def test_cache_refresh_failure_logs_english_warning(remote, tmp_path, monkeypatch):
+    import types
+
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+    provider = GitTemplateRepository(meta, data_dir)
+    provider._git_client.pull = Mock(side_effect=RuntimeError("network down"))
+    with provider:
+        pass
+    captured = []
+
+    def fake_warning(message, *args, **kwargs):
+        captured.append((message, args, kwargs))
+
+    monkeypatch.setattr(
+        "jforge.repository.template.impl.git_.logger",
+        types.SimpleNamespace(warning=fake_warning),
+    )
+    with provider:
+        pass
+    assert len(captured) == 1
+    assert captured[0][0] == (
+        "Failed to refresh repository cache {url}; using the saved cache"
+    )
+
+
 def test_temp_copy_has_no_git(remote, tmp_path):
     work, repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
@@ -163,13 +190,19 @@ def test_branch_checkout_failure_wrapped(remote, tmp_path, monkeypatch):
 
 
 def test_exit_cleanup_failure_does_not_mask_body_exception(remote, tmp_path, monkeypatch):
+    import shutil
+
     work, repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
+    real_rmtree = shutil.rmtree
+    calls = []
 
     def fake_rmtree(path, ignore_errors=False):
+        calls.append(Path(path))
         if not ignore_errors:
             raise PermissionError("read-only")
+        real_rmtree(path, ignore_errors=True)
 
     monkeypatch.setattr(
         "jforge.repository.template.impl.git_.shutil.rmtree", fake_rmtree
@@ -177,6 +210,21 @@ def test_exit_cleanup_failure_does_not_mask_body_exception(remote, tmp_path, mon
     with pytest.raises(ValueError, match="body"):
         with GitTemplateRepository(meta, data_dir):
             raise ValueError("body")
+    assert calls
+    assert not calls[-1].exists()
+
+
+def test_remove_path_removes_broken_symlink(tmp_path):
+    link = tmp_path / "broken-link"
+    try:
+        link.symlink_to(tmp_path / "missing-target")
+    except OSError:
+        pytest.skip("symlink unavailable")
+    assert link.is_symlink()
+
+    GitTemplateRepository._remove_path(link)
+
+    assert not link.is_symlink()
 
 
 def test_missing_remote_branch_warns_and_stays_on_head(remote, tmp_path, monkeypatch):

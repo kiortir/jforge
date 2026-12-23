@@ -1,4 +1,6 @@
+import re
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -42,7 +44,8 @@ def test_binary_passthrough(template, tmp_path):
 
 
 def test_undefined_variable_raises(template, tmp_path):
-    with pytest.raises(TemplateRenderException):
+    rel = Path("{{ service_name }}") / "{{ service_name }}.py"
+    with pytest.raises(TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")):
         render_template(template, tmp_path / "dest", {"service_name": "svc"})
 
 
@@ -50,7 +53,8 @@ def test_unsafe_segment_parent_ref(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
     (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
-    with pytest.raises(TemplateRenderException):
+    message = "Небезопасное имя '../evil.txt' из сегмента '{{ name }}.txt' ({{ name }}.txt)"
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, tmp_path / "dest", {"name": "../evil"})
 
 
@@ -58,7 +62,8 @@ def test_unsafe_segment_separator(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
     (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
-    with pytest.raises(TemplateRenderException):
+    message = "Небезопасное имя 'a/b.txt' из сегмента '{{ name }}.txt' ({{ name }}.txt)"
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, tmp_path / "dest", {"name": "a/b"})
 
 
@@ -69,11 +74,47 @@ def test_dest_not_empty(tmp_path):
     dest = tmp_path / "dest"
     dest.mkdir()
     (dest / "existing.txt").write_text("old", encoding="utf-8")
-    with pytest.raises(DestinationNotEmptyException):
+    with pytest.raises(DestinationNotEmptyException) as excinfo:
         render_template(root, dest, {})
+    assert str(excinfo.value) == f"Целевая папка '{dest}' не пуста"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="нелегальное имя файла только на Windows")
 def test_os_error_wrapped(template, tmp_path):
-    with pytest.raises(TemplateRenderException):
-        render_template(template, tmp_path / "dest", {"service_name": "bad:name", "port": "1"})
+    dest = tmp_path / "dest"
+    with pytest.raises(
+        TemplateRenderException, match=re.escape(f"Не удалось создать папку {dest}")
+    ):
+        render_template(template, dest, {"service_name": "bad:name", "port": "1"})
+
+
+def test_os_error_wrapped_cross_platform(tmp_path):
+    blocker = tmp_path / "blocker.txt"
+    blocker.write_text("block", encoding="utf-8")
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "a.txt").write_text("x", encoding="utf-8")
+    dest = blocker / "sub"
+    with pytest.raises(
+        TemplateRenderException, match=re.escape(f"Не удалось создать папку {dest}")
+    ):
+        render_template(root, dest, {})
+
+
+def test_malformed_template_syntax_wrapped(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "broken.txt").write_text("{% if x %}\n", encoding="utf-8")
+    rel = Path("broken.txt")
+    with pytest.raises(TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")):
+        render_template(root, tmp_path / "dest", {})
+
+
+def test_dest_inside_template_raises(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "a.txt").write_text("x", encoding="utf-8")
+    dest = root / "newsub"
+    message = f"Целевая папка '{dest}' находится внутри папки шаблона '{root}'"
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
+        render_template(root, dest, {})

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from jinja2 import Environment, StrictUndefined
-from jinja2.exceptions import UndefinedError
+from jinja2.exceptions import TemplateSyntaxError, UndefinedError
 
 from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
 
@@ -16,6 +16,11 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
 
     if dest.is_dir() and any(dest.iterdir()):
         raise DestinationNotEmptyException(dest)
+
+    if template_path in dest.parents:
+        raise TemplateRenderException(
+            f"Целевая папка '{dest}' находится внутри папки шаблона '{template_path}'"
+        )
 
     _mkdir(dest)
 
@@ -35,7 +40,7 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
 def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> str:
     try:
         rendered = _ENV.from_string(segment).render(**values)
-    except UndefinedError as exc:
+    except (UndefinedError, TemplateSyntaxError) as exc:
         raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc.message}") from exc
     if not rendered or "/" in rendered or "\\" in rendered or ".." in rendered:
         raise TemplateRenderException(
@@ -51,7 +56,7 @@ def _render_file(source: Path, target: Path, rel: Path, values: dict[str, str]) 
         payload = rendered.encode("utf-8")
     except UnicodeDecodeError:
         payload = content
-    except UndefinedError as exc:
+    except (UndefinedError, TemplateSyntaxError) as exc:
         raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc.message}") from exc
 
     try:

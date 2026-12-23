@@ -16,6 +16,15 @@ from .utils.manifest_loader import ManifestLoader
 from .utils.manifest_loader.exceptions import NoParserFound, ParsingException
 
 
+def _format_validation_error(error: ValidationError) -> str:
+    first = error.errors()[0]
+    location = ".".join(str(part) for part in first["loc"])
+    message = first["msg"]
+    if location:
+        return f"{location}: {message}"
+    return message
+
+
 class ProjectTemplate:
 
     def __init__(self, path: Path):
@@ -40,8 +49,12 @@ class ProjectTemplate:
         try:
             manifest_data = parser.parse()
             manifest = TemplateManifest.model_validate(manifest_data)
-        except (ParsingException, ValidationError) as exc:
+        except ParsingException as exc:
             raise InvalidManifestException(manifest_path) from exc
+        except ValidationError as exc:
+            raise InvalidManifestException(
+                manifest_path, _format_validation_error(exc)
+            ) from exc
         return manifest
 
     def _find_manifest(self) -> Path:

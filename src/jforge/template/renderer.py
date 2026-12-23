@@ -1,3 +1,5 @@
+import shutil
+import tempfile
 from pathlib import Path
 
 from jinja2 import Environment, StrictUndefined
@@ -22,19 +24,51 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
             f"Целевая папка '{dest}' находится внутри папки шаблона '{template_path}'"
         )
 
-    _mkdir(dest)
+    if dest.exists() and not dest.is_dir():
+        raise TemplateRenderException(
+            f"Не удалось создать папку {dest}: путь уже занят файлом"
+        )
 
-    for source in template_path.rglob("*"):
-        rel = source.relative_to(template_path)
-        if source.is_file() and len(rel.parts) == 1 and rel.parts[0] in _MANIFEST_NAMES:
-            continue
-        target = dest / Path(*(_render_segment(segment, rel, values) for segment in rel.parts))
-        if source.is_dir():
-            _mkdir(target)
-        else:
-            _render_file(source, target, rel, values)
+    staging = _create_staging_dir(dest)
+    try:
+        for source in template_path.rglob("*"):
+            rel = source.relative_to(template_path)
+            if source.is_file() and len(rel.parts) == 1 and rel.parts[0] in _MANIFEST_NAMES:
+                continue
+            rendered_rel = Path(
+                *(_render_segment(segment, rel, values) for segment in rel.parts)
+            )
+            staged_target = staging / rendered_rel
+            final_target = dest / rendered_rel
+            if source.is_dir():
+                _mkdir(staged_target, final_target)
+            else:
+                _render_file(source, staged_target, final_target, rel, values)
+        _move_into_place(staging, dest)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
     return dest
+
+
+def _create_staging_dir(dest: Path) -> Path:
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix=".jforge-staging-", dir=dest.parent))
+    except OSError as exc:
+        raise TemplateRenderException(f"Не удалось создать папку {dest}: {exc}") from exc
+
+
+def _move_into_place(staging: Path, dest: Path) -> None:
+    try:
+        if dest.is_dir():
+            dest.rmdir()
+        staging.rename(dest)
+    except OSError as exc:
+        raise TemplateRenderException(
+            f"Не удалось переместить проект в {dest}: {exc}"
+        ) from exc
 
 
 def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> str:
@@ -49,7 +83,9 @@ def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> str:
     return rendered
 
 
-def _render_file(source: Path, target: Path, rel: Path, values: dict[str, str]) -> None:
+def _render_file(
+    source: Path, target: Path, display: Path, rel: Path, values: dict[str, str]
+) -> None:
     content = source.read_bytes()
     try:
         rendered = _ENV.from_string(content.decode("utf-8")).render(**values)
@@ -62,11 +98,15 @@ def _render_file(source: Path, target: Path, rel: Path, values: dict[str, str]) 
     try:
         target.write_bytes(payload)
     except OSError as exc:
-        raise TemplateRenderException(f"Не удалось записать файл {target}: {exc}") from exc
+        raise TemplateRenderException(
+            f"Не удалось записать файл {display}: {exc}"
+        ) from exc
 
 
-def _mkdir(target: Path) -> None:
+def _mkdir(target: Path, display: Path) -> None:
     try:
         target.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise TemplateRenderException(f"Не удалось создать папку {target}: {exc}") from exc
+        raise TemplateRenderException(
+            f"Не удалось создать папку {display}: {exc}"
+        ) from exc

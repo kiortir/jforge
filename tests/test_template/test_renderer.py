@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from jinja2.exceptions import UndefinedError
 
 from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
 from jforge.template.renderer import render_template
@@ -118,3 +119,53 @@ def test_dest_inside_template_raises(tmp_path):
     message = f"Целевая папка '{dest}' находится внутри папки шаблона '{root}'"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, dest, {})
+
+
+class _FailsOnSecondRender:
+
+    def __init__(self):
+        self.calls = 0
+
+    def __str__(self):
+        self.calls += 1
+        if self.calls > 1:
+            raise UndefinedError("boom")
+        return "svc"
+
+
+def test_failed_render_leaves_no_partial_dest_and_retry_succeeds(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+
+    with pytest.raises(TemplateRenderException):
+        render_template(root, dest, {"value": _FailsOnSecondRender()})
+
+    assert not dest.exists() or (dest.is_dir() and not any(dest.iterdir()))
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["template"]
+
+    render_template(root, dest, {"value": "svc"})
+    assert (dest / "a.txt").read_text(encoding="utf-8") == "svc\n"
+    assert (dest / "b.txt").read_text(encoding="utf-8") == "svc\n"
+
+
+def test_failed_render_keeps_existing_empty_dest_and_retry_succeeds(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+
+    with pytest.raises(TemplateRenderException):
+        render_template(root, dest, {"value": _FailsOnSecondRender()})
+
+    assert dest.is_dir()
+    assert not any(dest.iterdir())
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["dest", "template"]
+
+    render_template(root, dest, {"value": "svc"})
+    assert (dest / "a.txt").read_text(encoding="utf-8") == "svc\n"
+    assert (dest / "b.txt").read_text(encoding="utf-8") == "svc\n"

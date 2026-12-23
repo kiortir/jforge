@@ -1,0 +1,84 @@
+from pathlib import Path
+
+import pytest
+
+from jforge.config.local_config import LocalConfigManager
+from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
+from jforge.dto.template.manifest import TemplateVariable
+from jforge.exceptions.template import (
+    DestinationNotEmptyException,
+    InvalidTemplateSourceException,
+)
+from jforge.service.generation import GenerationService
+from jforge.service.repository_manager import RepositoryManager
+from jforge.template.template import ProjectTemplate
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "jforge.config.local_config.user_data_dir", lambda _: str(tmp_path / "data")
+    )
+    return GenerationService(RepositoryManager(LocalConfigManager()))
+
+
+def test_resolve_local_folder(service, tmp_path):
+    folder = tmp_path / "tpl"
+    folder.mkdir()
+    meta = service.resolve_template_meta(str(folder))
+    assert isinstance(meta, LocalRepositoryMeta)
+    assert meta.path == Path(str(folder))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://host/repo.git",
+        "http://host/repo.git",
+        "ssh://host/repo.git",
+        "git://host/repo.git",
+        "git@host:user/repo.git",
+        "user@host:repo.git",
+    ],
+)
+def test_resolve_git_url_forms(service, url):
+    meta = service.resolve_template_meta(url)
+    assert isinstance(meta, GitRepositoryMeta)
+    assert meta.url == url
+    assert meta.branch is None
+
+
+def test_resolve_invalid_raises(service, tmp_path):
+    with pytest.raises(InvalidTemplateSourceException):
+        service.resolve_template_meta(str(tmp_path / "missing"))
+
+
+def test_get_variable_specs(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    (root / "manifest.yml").write_text(
+        "meta:\n  name: t\nvariables:\n  - name: a\n    default: x\n", encoding="utf-8"
+    )
+    assert service.get_variable_specs(ProjectTemplate(root)) == [
+        TemplateVariable(name="a", default="x")
+    ]
+
+
+def test_generate_renders(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    (root / "hi.txt").write_text("Hello {{ name }}\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    assert service.generate(root, {"name": "world"}, dest) == dest
+    assert (dest / "hi.txt").read_text(encoding="utf-8") == "Hello world\n"
+
+
+def test_generate_non_empty_dest_raises(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    (root / "hi.txt").write_text("x", encoding="utf-8")
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / "old.txt").write_text("old", encoding="utf-8")
+    with pytest.raises(DestinationNotEmptyException):
+        service.generate(root, {}, dest)

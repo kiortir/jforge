@@ -104,10 +104,10 @@ def create(
     Создать проект из шаблона
     """
     preset = _parse_set_values(set_values)
-    service = GenerationService(RepositoryManager(LocalConfigManager()))
+    config_manager = LocalConfigManager()
+    service = GenerationService(RepositoryManager(config_manager))
     try:
         meta = _resolve_meta(service, template)
-        config_manager = LocalConfigManager()
         with open_repository(meta, config_manager.data_dir) as tpl:
             specs = service.get_variable_specs(tpl)
             values = ask_variables(specs, preset)

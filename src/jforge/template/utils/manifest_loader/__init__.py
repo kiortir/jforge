@@ -22,8 +22,8 @@ class ManifestLoader:
         self.fp = fp
 
     def parse(self):
-        content = self.fp.read_text(encoding="utf-8")
         try:
+            content = self.fp.read_text(encoding="utf-8")
             return self.parse_fn(content)
         except (json.JSONDecodeError, yaml.YAMLError, UnicodeDecodeError) as exc:
             raise ParsingException(f"Ошибка разбора файла {self.fp}") from exc

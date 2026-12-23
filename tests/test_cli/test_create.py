@@ -173,6 +173,37 @@ def test_create_from_registered_repository(config_dir, template, tmp_path, monke
     assert (tmp_path / "dest" / "svc" / "app.py").exists()
 
 
+def test_create_constructs_config_manager_once(
+    config_dir, template, tmp_path, monkeypatch
+):
+    import jforge.cli.commands.create as create_module
+
+    original = create_module.LocalConfigManager
+    constructions = []
+
+    def counting_local_config_manager(*args, **kwargs):
+        constructions.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(
+        create_module, "LocalConfigManager", counting_local_config_manager
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(tmp_path / "dest"),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert len(constructions) == 1
+
+
 def test_create_dest_prompt_cancelled(config_dir, template, tmp_path, monkeypatch):
     import questionary
 

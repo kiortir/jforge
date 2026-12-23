@@ -41,7 +41,7 @@ class LocalTemplateRepository(TemplateRepository):
             )
         except BaseException:
             # Never leak the temp dir if the copy fails.
-            shutil.rmtree(self._temp_path)
+            shutil.rmtree(self._temp_path, ignore_errors=True)
             self._temp_path = None
             raise
         return ProjectTemplate(self._temp_path)
@@ -56,5 +56,5 @@ class LocalTemplateRepository(TemplateRepository):
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._temp_path is not None:
-            shutil.rmtree(self._temp_path)
+            shutil.rmtree(self._temp_path, ignore_errors=True)
             self._temp_path = None

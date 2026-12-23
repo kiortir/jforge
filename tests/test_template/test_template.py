@@ -33,3 +33,12 @@ def test_non_string_field_is_named_in_manifest_error(tmp_path):
     message = str(excinfo.value)
     assert "variables" in message
     assert "default" in message
+
+
+def test_binary_manifest_raises_invalid_manifest(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_bytes(b"\xff\xfe\x00\x80")
+    with pytest.raises(InvalidManifestException) as excinfo:
+        _ = ProjectTemplate(root).manifest
+    assert "Некорректный файл манифеста" in str(excinfo.value)

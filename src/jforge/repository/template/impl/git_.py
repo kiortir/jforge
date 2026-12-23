@@ -51,7 +51,7 @@ class GitTemplateRepository(TemplateRepository):
             )
         except BaseException:
             # Never leak the temp dir if the copy fails.
-            shutil.rmtree(self._temp_path)
+            shutil.rmtree(self._temp_path, ignore_errors=True)
             self._temp_path = None
             raise
         return ProjectTemplate(self._temp_path)
@@ -97,6 +97,11 @@ class GitTemplateRepository(TemplateRepository):
             remote_branch = repo.lookup_branch(f"origin/{branch}", pygit2.GIT_BRANCH_REMOTE)
             if remote_branch is None:
                 # The branch is absent in the remote: stay on the current head.
+                logger.warning(
+                    "Remote branch '{branch}' not found in {url}; staying on current HEAD",
+                    branch=branch,
+                    url=self.meta.url,
+                )
                 return
             local_branch = repo.lookup_branch(branch, pygit2.GIT_BRANCH_LOCAL)
             commit = remote_branch.peel()
@@ -110,5 +115,5 @@ class GitTemplateRepository(TemplateRepository):
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._temp_path is not None:
-            shutil.rmtree(self._temp_path)
+            shutil.rmtree(self._temp_path, ignore_errors=True)
             self._temp_path = None

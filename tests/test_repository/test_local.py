@@ -94,3 +94,18 @@ def test_missing_source_raises(layout):
     with pytest.raises(TemplateSourceNotFoundException):
         with LocalTemplateRepository(meta, data_dir):
             pass
+
+
+def test_exit_cleanup_failure_does_not_mask_body_exception(layout, monkeypatch):
+    source, data_dir = layout
+
+    def fake_rmtree(path, ignore_errors=False):
+        if not ignore_errors:
+            raise PermissionError("read-only")
+
+    monkeypatch.setattr(
+        "jforge.repository.template.impl.local.shutil.rmtree", fake_rmtree
+    )
+    with pytest.raises(ValueError, match="body"):
+        with LocalTemplateRepository(LocalRepositoryMeta(path=source), data_dir):
+            raise ValueError("body")

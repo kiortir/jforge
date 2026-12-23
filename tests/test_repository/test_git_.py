@@ -162,6 +162,43 @@ def test_branch_checkout_failure_wrapped(remote, tmp_path, monkeypatch):
     assert str(bare) in message
 
 
+def test_exit_cleanup_failure_does_not_mask_body_exception(remote, tmp_path, monkeypatch):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+
+    def fake_rmtree(path, ignore_errors=False):
+        if not ignore_errors:
+            raise PermissionError("read-only")
+
+    monkeypatch.setattr(
+        "jforge.repository.template.impl.git_.shutil.rmtree", fake_rmtree
+    )
+    with pytest.raises(ValueError, match="body"):
+        with GitTemplateRepository(meta, data_dir):
+            raise ValueError("body")
+
+
+def test_missing_remote_branch_warns_and_stays_on_head(remote, tmp_path, monkeypatch):
+    import types
+
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare), branch="absent")
+    captured = []
+
+    def fake_warning(message, *args, **kwargs):
+        captured.append((message, args, kwargs))
+
+    monkeypatch.setattr(
+        "jforge.repository.template.impl.git_.logger",
+        types.SimpleNamespace(warning=fake_warning),
+    )
+    with GitTemplateRepository(meta, tmp_path / "data") as template:
+        assert (template.path / "app.txt").exists()
+    assert len(captured) == 1
+    assert "absent" in str(captured[0])
+
+
 def test_existing_branch_moves_to_new_remote_tip(remote, tmp_path):
     work, repo, bare = remote
     repo.branches.local.create("dev", repo.head.peel())

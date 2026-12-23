@@ -1,5 +1,4 @@
 import re
-import sys
 from pathlib import Path
 
 import pytest
@@ -59,13 +58,26 @@ def test_unsafe_segment_parent_ref(tmp_path):
         render_template(root, tmp_path / "dest", {"name": "../evil"})
 
 
-def test_unsafe_segment_separator(tmp_path):
+def test_multi_segment_render_creates_nested_dirs(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
     (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
-    message = "Небезопасное имя 'a/b.txt' из сегмента '{{ name }}.txt' ({{ name }}.txt)"
-    with pytest.raises(TemplateRenderException, match=re.escape(message)):
-        render_template(root, tmp_path / "dest", {"name": "a/b"})
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"name": "a/b"})
+    assert (dest / "a" / "b.txt").read_text(encoding="utf-8") == "x"
+    dest2 = tmp_path / "dest2"
+    render_template(root, dest2, {"name": "a\\b"})
+    assert (dest2 / "a" / "b.txt").read_text(encoding="utf-8") == "x"
+
+
+def test_single_segment_group_renders_flat(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "{{ pkg }}").mkdir(parents=True)
+    (root / "{{ pkg }}" / "Main.txt").write_text("x", encoding="utf-8")
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"pkg": "single"})
+    assert (dest / "single" / "Main.txt").read_text(encoding="utf-8") == "x"
 
 
 def test_dest_not_empty(tmp_path):
@@ -80,13 +92,15 @@ def test_dest_not_empty(tmp_path):
     assert str(excinfo.value) == f"Целевая папка '{dest}' не пуста"
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="нелегальное имя файла только на Windows")
-def test_os_error_wrapped(template, tmp_path):
+def test_colon_rejected(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
-    with pytest.raises(
-        TemplateRenderException, match=re.escape(f"Не удалось создать папку {dest}")
-    ):
-        render_template(template, dest, {"service_name": "bad:name", "port": "1"})
+    message = "Небезопасное имя 'bad:name.txt' из сегмента '{{ name }}.txt' ({{ name }}.txt)"
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
+        render_template(root, dest, {"name": "bad:name"})
+    assert not dest.exists()
 
 
 def test_os_error_wrapped_cross_platform(tmp_path):
@@ -211,3 +225,24 @@ def test_failed_render_keeps_preexisting_ancestor_but_removes_created(tmp_path):
 
     assert projects.is_dir()
     assert sorted(path.name for path in projects.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "value", ["com//sample", "/com", "com/", "a/."]
+)
+def test_empty_parts_rejected(tmp_path, value):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "{{ pkg }}").write_text("x", encoding="utf-8")
+    message = f"Небезопасное имя '{value}' из сегмента " + "'{{ pkg }}' ({{ pkg }})"
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
+        render_template(root, tmp_path / "dest", {"pkg": value})
+
+
+def test_empty_render_rejected(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "{{ name }}").write_text("x", encoding="utf-8")
+    message = "Небезопасное имя '' из сегмента '{{ name }}' ({{ name }})"
+    with pytest.raises(TemplateRenderException, match=re.escape(message)):
+        render_template(root, tmp_path / "dest", {"name": ""})

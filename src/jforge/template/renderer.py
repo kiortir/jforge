@@ -1,3 +1,4 @@
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -37,9 +38,10 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
             rel = source.relative_to(template_path)
             if source.is_file() and len(rel.parts) == 1 and rel.parts[0] in _MANIFEST_NAMES:
                 continue
-            rendered_rel = Path(
-                *(_render_segment(segment, rel, values) for segment in rel.parts)
-            )
+            rendered_parts: list[str] = []
+            for segment in rel.parts:
+                rendered_parts.extend(_render_segment(segment, rel, values))
+            rendered_rel = Path(*rendered_parts)
             staged_target = staging / rendered_rel
             final_target = dest / rendered_rel
             if source.is_dir():
@@ -94,16 +96,21 @@ def _move_into_place(staging: Path, dest: Path) -> None:
         ) from exc
 
 
-def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> str:
+def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> list[str]:
     try:
         rendered = _ENV.from_string(segment).render(**values)
     except (UndefinedError, TemplateSyntaxError) as exc:
         raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc.message}") from exc
-    if not rendered or "/" in rendered or "\\" in rendered or ".." in rendered:
+    if not rendered or ".." in rendered or ":" in rendered:
         raise TemplateRenderException(
             f"Небезопасное имя '{rendered}' из сегмента '{segment}' ({rel})"
         )
-    return rendered
+    parts = re.split(r"[/\\]", rendered)
+    if any(not part or part in (".", "..") for part in parts):
+        raise TemplateRenderException(
+            f"Небезопасное имя '{rendered}' из сегмента '{segment}' ({rel})"
+        )
+    return parts
 
 
 def _render_file(
@@ -119,6 +126,7 @@ def _render_file(
         raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc.message}") from exc
 
     try:
+        _mkdir(target.parent, display.parent)
         target.write_bytes(payload)
     except OSError as exc:
         raise TemplateRenderException(

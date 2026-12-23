@@ -93,8 +93,9 @@ Two indirections keep this flow provider-agnostic:
   instantiates providers directly.
 - **`render_template` renderer** - a single jinja2 `Environment`
   (`StrictUndefined`) renders both file contents and every path segment; a
-  rendered name that is empty or contains `/`, `\`, or `..` is rejected, and
-  the manifest file itself is never copied to the destination.
+  rendered name that is empty or contains `..` or `:` is rejected; `/` and `\`
+  split it into nested path parts, each part must be non-empty and not `.` or
+  `..`; and the manifest file itself is never copied to the destination.
 
 ## Cross-cutting concerns
 

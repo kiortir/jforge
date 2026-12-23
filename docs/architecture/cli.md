@@ -5,7 +5,6 @@
 A root `typer.Typer(name="jforge")` aggregates command groups:
 
 - `repo` -> `cli/commands/repo.py` (manage template repositories).
-- `init` -> `cli/commands/init.py` (generate a project - currently a stub).
 
 Commands are **thin**: they orchestrate prompts and services and contain no
 business logic.

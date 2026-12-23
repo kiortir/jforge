@@ -75,17 +75,17 @@ file/folder names, so a template may contain paths like
 
 ```bash
 # from a local template folder
-jforge create C:\templates\my-template .\my-service
+jforge create C:/templates/my-template ./my-service
 
-# from a git URL (https, ssh, git:// or scp-like)
-jforge create https://github.com/<user>/my-template.git .\my-service
-jforge create git@github.com:<user>/my-template.git .\my-service
+# from a git URL (http, https, ssh, git:// or scp-like)
+jforge create https://github.com/<user>/my-template.git ./my-service
+jforge create git@github.com:<user>/my-template.git ./my-service
 
 # interactively pick one of the registered repositories
 jforge create
 
 # pre-set variables and skip the corresponding prompts
-jforge create C:\templates\my-template .\my-service --set service_name=my-service --set port=9090
+jforge create C:/templates/my-template ./my-service --set service_name=my-service --set port=9090
 ```
 
 `create` resolves the source (a local path, a git URL, or an interactive pick

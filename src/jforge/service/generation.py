@@ -8,7 +8,10 @@ from jforge.dto.config.repository import (
     RepositoryMeta,
 )
 from jforge.dto.template.manifest import TemplateVariable
-from jforge.exceptions.template import InvalidTemplateSourceException
+from jforge.exceptions.template import (
+    DestinationInsideTemplateSourceException,
+    InvalidTemplateSourceException,
+)
 from jforge.service.repository_manager import RepositoryManager
 from jforge.template.renderer import render_template
 from jforge.template.template import ProjectTemplate
@@ -48,6 +51,14 @@ class GenerationService:
 
     def get_variable_specs(self, template: ProjectTemplate) -> list[TemplateVariable]:
         return list(template.manifest.variables)
+
+    def ensure_dest_not_in_source(self, meta: RepositoryMeta, dest: Path) -> None:
+        if not isinstance(meta, LocalRepositoryMeta):
+            return
+        source = meta.path.resolve()
+        dest_resolved = Path(dest).resolve()
+        if dest_resolved == source or source in dest_resolved.parents:
+            raise DestinationInsideTemplateSourceException(dest, meta.path)
 
     def generate(self, template_path: Path, values: dict[str, str], dest: Path) -> Path:
         return render_template(template_path, dest, values)

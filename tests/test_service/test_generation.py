@@ -7,6 +7,7 @@ from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.template import (
+    DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
 )
@@ -104,6 +105,47 @@ def test_generate_renders(service, tmp_path):
     dest = tmp_path / "dest"
     assert service.generate(root, {"name": "world"}, dest) == dest
     assert (dest / "hi.txt").read_text(encoding="utf-8") == "Hello world\n"
+
+
+def test_ensure_dest_inside_source_raises(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    meta = LocalRepositoryMeta(path=root)
+    dest = root / "generated"
+    with pytest.raises(DestinationInsideTemplateSourceException) as excinfo:
+        service.ensure_dest_not_in_source(meta, dest)
+    message = str(excinfo.value)
+    assert str(dest) in message
+    assert str(root) in message
+
+
+def test_ensure_dest_equal_to_source_raises(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    meta = LocalRepositoryMeta(path=root)
+    with pytest.raises(DestinationInsideTemplateSourceException):
+        service.ensure_dest_not_in_source(meta, root)
+
+
+def test_ensure_dest_inside_source_via_dotdot_raises(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    meta = LocalRepositoryMeta(path=root)
+    with pytest.raises(DestinationInsideTemplateSourceException):
+        service.ensure_dest_not_in_source(meta, root / "other" / ".." / "sub")
+
+
+def test_ensure_dest_outside_source_allowed(service, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    meta = LocalRepositoryMeta(path=root)
+    service.ensure_dest_not_in_source(meta, tmp_path / "dest")
+    service.ensure_dest_not_in_source(meta, tmp_path / "tpl-other")
+
+
+def test_ensure_dest_guard_skips_git_meta(service, tmp_path):
+    meta = GitRepositoryMeta(url="https://host/repo.git")
+    service.ensure_dest_not_in_source(meta, tmp_path / "dest")
 
 
 def test_generate_non_empty_dest_raises(service, tmp_path):

@@ -107,6 +107,31 @@ def test_create_without_template_and_no_registered(config_dir, tmp_path):
     assert "jforge repo add" in result.output
 
 
+def _snapshot(root):
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_create_dest_inside_source_rejected_and_source_untouched(
+    config_dir, template, tmp_path
+):
+    before = _snapshot(template)
+    dest = template / "generated"
+    result = CliRunner().invoke(
+        app,
+        ["create", str(template), str(dest), "--set", "service_name=svc", "--set", "port=1"],
+    )
+    assert result.exit_code == 1
+    assert "Целевая папка" in result.output
+    assert str(dest) in result.output
+    assert str(template) in result.output
+    assert not dest.exists()
+    assert _snapshot(template) == before
+
+
 def test_create_unresolvable_template_source(config_dir, tmp_path):
     result = CliRunner().invoke(
         app, ["create", str(tmp_path / "missing-template"), str(tmp_path / "dest")]

@@ -24,6 +24,7 @@ from jforge.exceptions.repository import (
     TemplateSourceNotFoundException,
 )
 from jforge.exceptions.template import (
+    DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
     TemplateRenderException,
@@ -38,6 +39,7 @@ _DOMAIN_EXCEPTIONS = (
     InvalidManifestException,
     IllegalManifestExtension,
     InvalidTemplateSourceException,
+    DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     TemplateRenderException,
     TemplateSourceNotFoundException,
@@ -110,6 +112,7 @@ def create(
             specs = service.get_variable_specs(tpl)
             values = ask_variables(specs, preset)
             dest_path = _resolve_dest(dest)
+            service.ensure_dest_not_in_source(meta, dest_path)
             result = service.generate(tpl.path, values, dest_path)
     except _DOMAIN_EXCEPTIONS as exc:
         typer.echo(str(exc))

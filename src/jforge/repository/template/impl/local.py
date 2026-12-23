@@ -1,4 +1,6 @@
+import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
@@ -7,6 +9,13 @@ from jforge.exceptions.repository import TemplateSourceNotFoundException
 from jforge.template.template import ProjectTemplate
 
 from .._abc import TemplateRepository
+
+
+def _remove_readonly_and_retry(func, path, exc):
+    # Windows: read-only files (e.g. git objects copied from the source)
+    # cannot be unlinked until the read-only attribute is cleared.
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
 
 
 class LocalTemplateRepository(TemplateRepository):
@@ -51,7 +60,7 @@ class LocalTemplateRepository(TemplateRepository):
         # The source itself is only ever read, never modified.
         cache_path = self._cache_path
         if cache_path.exists():
-            shutil.rmtree(cache_path)
+            shutil.rmtree(cache_path, onexc=_remove_readonly_and_retry)
         shutil.copytree(source_path, cache_path)
 
     def __exit__(self, exc_type, exc, tb) -> None:

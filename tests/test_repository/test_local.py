@@ -1,3 +1,6 @@
+import os
+import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,3 +112,22 @@ def test_exit_cleanup_failure_does_not_mask_body_exception(layout, monkeypatch):
     with pytest.raises(ValueError, match="body"):
         with LocalTemplateRepository(LocalRepositoryMeta(path=source), data_dir):
             raise ValueError("body")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="read-only файлы блокируют rmtree только на Windows")
+def test_refresh_survives_readonly_files_in_existing_cache(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (source / "file.txt").write_text("x", encoding="utf-8")
+    obj = source / ".git" / "objects" / "ab" / "cdef"
+    obj.parent.mkdir(parents=True)
+    obj.write_bytes(b"obj")
+    os.chmod(obj, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+    meta = LocalRepositoryMeta(path=source)
+    data_dir = tmp_path / "data"
+    with LocalTemplateRepository(meta, data_dir):
+        pass
+    with LocalTemplateRepository(meta, data_dir) as template:
+        assert (template.path / "file.txt").exists()
+        assert not (template.path / ".git").exists()

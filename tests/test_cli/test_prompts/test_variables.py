@@ -58,3 +58,18 @@ def test_interactive_prompt_uses_prompt_and_default(monkeypatch):
     assert values == {"svc": "typed"}
     assert captured["message"] == "Название"
     assert captured["default"] == "d"
+
+
+def test_cancelled_prompt_raises_keyboard_interrupt(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(True))
+
+    def fake_text(message, **kwargs):
+        class _Question:
+            def ask(self):
+                return None
+
+        return _Question()
+
+    monkeypatch.setattr(questionary, "text", fake_text)
+    with pytest.raises(KeyboardInterrupt):
+        ask_variables([TemplateVariable(name="a")], {})

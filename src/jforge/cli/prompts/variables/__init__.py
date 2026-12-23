@@ -13,7 +13,7 @@ from jforge.exceptions.prompt import (
 def ask_variables(
     specs: Sequence[TemplateVariable], preset: dict[str, str]
 ) -> dict[str, str]:
-    """Собирает значения переменных шаблона: из --set, из default или интерактивно."""
+    """Collect template variable values: from --set preset, from defaults, or interactively."""
     declared_names = [spec.name for spec in specs]
     for key in preset:
         if key not in declared_names:

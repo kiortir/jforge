@@ -1,0 +1,78 @@
+from pathlib import Path
+
+from jforge.dto.config.repository import (
+    GitAuthRef,
+    GitCredentials,
+    GitCredentialsAdapter,
+    GitRepositoryMeta,
+    SshCredentials,
+    TokenAuthRef,
+    TokenCredentials,
+)
+
+
+class TestRuntimeCredentials:
+    def test_ssh_credentials_discriminator(self):
+        c = SshCredentials(ssh_key_path=Path("/home/u/.ssh/id_rsa"))
+        assert c.auth_type == "ssh"
+
+    def test_token_credentials_discriminator(self):
+        c = TokenCredentials(username="u", token="tok")
+        assert c.auth_type == "token"
+
+    def test_git_credentials_adapter_parses_token(self):
+        c = GitCredentialsAdapter.validate_python(
+            {"auth_type": "token", "username": "u", "token": "tok"}
+        )
+        assert isinstance(c, TokenCredentials)
+
+    def test_git_credentials_adapter_parses_ssh(self):
+        c = GitCredentialsAdapter.validate_python(
+            {"auth_type": "ssh", "ssh_key_path": "/home/u/.ssh/id_rsa"}
+        )
+        assert isinstance(c, SshCredentials)
+
+
+class TestAuthRef:
+    def test_token_auth_ref(self):
+        r = TokenAuthRef(credential_id="abc")
+        assert r.auth_type == "token"
+        assert r.credential_id == "abc"
+
+    def test_ssh_ref_is_ssh_credentials(self):
+        r = SshCredentials(ssh_key_path=Path("/k"))
+        assert isinstance(r, SshCredentials)
+
+
+class TestGitRepositoryMeta:
+    def test_auth_defaults_none_public(self):
+        m = GitRepositoryMeta(url="https://x/y.git", branch="main")
+        assert m.auth is None
+
+    def test_meta_holds_ssh_ref_without_secret(self):
+        m = GitRepositoryMeta(
+            url="git@x:y.git",
+            branch="main",
+            auth=SshCredentials(ssh_key_path=Path("/k")),
+        )
+        dumped = m.model_dump(mode="json")
+        assert dumped["auth"]["auth_type"] == "ssh"
+        assert Path(dumped["auth"]["ssh_key_path"]) == Path("/k")
+        assert "token" not in str(dumped)
+        assert "password" not in str(dumped)
+
+    def test_meta_holds_token_ref_only(self):
+        m = GitRepositoryMeta(
+            url="https://x/y.git",
+            branch="main",
+            auth=TokenAuthRef(credential_id="cid"),
+        )
+        dumped = m.model_dump(mode="json")
+        assert dumped["auth"] == {"auth_type": "token", "credential_id": "cid"}
+
+    def test_roundtrip_repository_meta_discriminated(self):
+        m = GitRepositoryMeta(
+            url="https://x/y.git", auth=TokenAuthRef(credential_id="cid")
+        )
+        again = type(m).model_validate(m.model_dump(mode="json"))
+        assert again.auth.credential_id == "cid"

@@ -1,9 +1,8 @@
-from abc import abstractmethod
 from pathlib import Path
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Literal, Union
 from uuid import UUID, uuid7
 
-from pydantic import BaseModel, Field, RootModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 from jforge.enums.repository import RepositoryTypeEnum
 
@@ -13,27 +12,40 @@ class TemplateRepositoryMeta(BaseModel):
     description: str = ""
 
     @property
-    @abstractmethod
     def identity(self) -> tuple: ...
 
 
-class HttpCredentials(BaseModel):
-    auth_type: Literal["https"] = "https"
-    username: str
-    password: str
-
+# --- runtime credentials (in-memory; carry the secret) ---
 
 class SshCredentials(BaseModel):
     auth_type: Literal["ssh"] = "ssh"
     ssh_key_path: Path
 
 
+class TokenCredentials(BaseModel):
+    auth_type: Literal["token"] = "token"
+    username: str
+    token: str
+
+
 GitCredentials = Annotated[
-    Union[HttpCredentials, SshCredentials],
-    Field(discriminator="auth_type")
+    Union[SshCredentials, TokenCredentials], Field(discriminator="auth_type")
 ]
 
 GitCredentialsAdapter = TypeAdapter(GitCredentials)
+
+
+# --- stored auth reference (NO secret; lives in Meta) ---
+
+class TokenAuthRef(BaseModel):
+    auth_type: Literal["token"] = "token"
+    credential_id: str
+
+
+# SshCredentials doubles as its own stored ref (the path is not secret).
+GitAuthRef = Annotated[
+    Union[SshCredentials, TokenAuthRef], Field(discriminator="auth_type")
+]
 
 
 class GitRepositoryMeta(TemplateRepositoryMeta):
@@ -42,7 +54,7 @@ class GitRepositoryMeta(TemplateRepositoryMeta):
     url: str
     branch: str = "main"
     commit: str | None = None
-    credentials: GitCredentials | None = None
+    auth: GitAuthRef | None = None
 
     @property
     def identity(self) -> tuple:
@@ -56,10 +68,7 @@ class LocalRepositoryMeta(TemplateRepositoryMeta):
 
     @property
     def identity(self) -> tuple:
-        return (
-            self.type,
-            self.path.resolve(),
-        )
+        return (self.type, self.path.resolve())
 
 
 RepositoryMeta = Annotated[

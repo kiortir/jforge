@@ -1,0 +1,65 @@
+from pathlib import Path
+from threading import Lock
+
+from pydantic import ValidationError
+
+from jforge.dto.template.manifest import TemplateManifest
+
+from jforge.exceptions.manifest import (
+    NoManifestException,
+    IllegalManifestExtension,
+    InvalidManifestException,
+    MultipleManifestException,
+)
+
+from .utils.manifest_loader import ManifestLoader
+from .utils.manifest_loader.exceptions import NoParserFound, ParsingException
+
+
+class ProjectTemplate:
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._manifest: TemplateManifest | None = None
+        self._manifest_lock = Lock()
+
+    @property
+    def manifest(self) -> TemplateManifest:
+        with self._manifest_lock:
+            if self._manifest is None:
+                self._manifest = self._load_manifest()
+            return self._manifest
+
+    def _load_manifest(self) -> TemplateManifest:
+        manifest_path = self._find_manifest()
+        try:
+            parser = ManifestLoader(manifest_path)
+        except NoParserFound as exc:
+            raise IllegalManifestExtension() from exc
+
+        try:
+            manifest_data = parser.parse()
+            manifest = TemplateManifest.model_validate(manifest_data)
+        except (ParsingException, ValidationError) as exc:
+            raise InvalidManifestException(manifest_path) from exc
+        return manifest
+
+    def _find_manifest(self) -> Path:
+        manifest_files = [
+            path
+            for ext in (".yml", ".yaml", ".json")
+            if (path := self.path / f"manifest{ext}").exists()
+        ]
+
+        if not manifest_files:
+            raise NoManifestException()
+
+        if len(manifest_files) > 1:
+            manifest_filenames = ", ".join(file.name for file in manifest_files)
+            raise MultipleManifestException(
+                f"Шаблон {self.path.name} содержит несколько файлов манифеста: {manifest_filenames}"
+            )
+
+        chosen_manifest = manifest_files[0]
+
+        return chosen_manifest

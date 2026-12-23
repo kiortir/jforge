@@ -1,102 +1,65 @@
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import keyring
 import pytest
 
-from jforge.dto.config.repository import (
-    HttpCredentials,
-    SshCredentials,
-)
+from jforge.dto.config.repository import SshCredentials, TokenCredentials
 from jforge.git.keyring import CredentialKeyring
 
 
 @pytest.fixture
-def credential_keyring():
+def kr():
     return CredentialKeyring(service="test-service")
 
 
 @pytest.fixture
-def http_creds():
-    return HttpCredentials(username="user", password="pass")
-
-
-@pytest.fixture
-def ssh_creds(tmp_path):
-    return SshCredentials(ssh_key_path=tmp_path / "id_rsa")
-
-
-SAMPLE_URL = "https://github.com/octocat/Hello-World.git"
-
-
-class TestMakeKey:
-    def test_returns_prefixed_url(self, credential_keyring):
-        result = credential_keyring._make_key(SAMPLE_URL)
-        assert result == f"git:{SAMPLE_URL}"
+def token_creds():
+    return TokenCredentials(username="u", token="tok")
 
 
 class TestStore:
     @patch.object(keyring, "set_password")
-    def test_calls_set_password(self, mock_set, credential_keyring, http_creds):
-        credential_keyring.store(SAMPLE_URL, http_creds)
-        mock_set.assert_called_once_with(
-            "test-service",
-            f"git:{SAMPLE_URL}",
-            http_creds.model_dump_json(),
-        )
-
-    @patch.object(keyring, "set_password")
-    def test_store_ssh_credentials(self, mock_set, credential_keyring, ssh_creds):
-        credential_keyring.store(SAMPLE_URL, ssh_creds)
-        mock_set.assert_called_once()
-        assert ssh_creds.model_dump_json() in mock_set.call_args.args
+    @patch.object(keyring, "get_password", return_value=None)
+    def test_store_returns_id_and_writes_blob(self, _get, mock_set, kr, token_creds):
+        cid = kr.store(token_creds)
+        assert isinstance(cid, str) and cid
+        assert mock_set.call_count == 1
+        _service, _key, value = mock_set.call_args.args
+        assert _key == "git-credentials"
+        assert cid in value
+        assert "tok" in value
 
 
 class TestRetrieve:
     @patch.object(keyring, "get_password")
-    def test_retrieves_http_credentials(self, mock_get, credential_keyring, http_creds):
-        mock_get.return_value = http_creds.model_dump_json()
-        result = credential_keyring.retrieve(SAMPLE_URL)
-        assert result is not None
-        assert isinstance(result, HttpCredentials)
-        assert result.username == "user"
-        assert result.password == "pass"
+    def test_retrieve_returns_validated_token(self, mock_get, kr, token_creds):
+        cid = "abc"
+        mock_get.return_value = '{"abc": ' + token_creds.model_dump_json() + "}"
+        result = kr.retrieve(cid)
+        assert isinstance(result, TokenCredentials)
+        assert result.token == "tok"
 
-    @patch.object(keyring, "get_password")
-    def test_retrieves_ssh_credentials(self, mock_get, credential_keyring, ssh_creds):
-        mock_get.return_value = ssh_creds.model_dump_json()
-        result = credential_keyring.retrieve(SAMPLE_URL)
-        assert result is not None
-        assert isinstance(result, SshCredentials)
+    @patch.object(keyring, "get_password", return_value=None)
+    def test_retrieve_missing_returns_none(self, _get, kr):
+        assert kr.retrieve("nope") is None
 
+
+class TestListAll:
     @patch.object(keyring, "get_password")
-    def test_returns_none_when_not_found(self, mock_get, credential_keyring):
-        mock_get.return_value = None
-        result = credential_keyring.retrieve(SAMPLE_URL)
-        assert result is None
+    def test_list_all_returns_dict(self, mock_get, kr, token_creds):
+        mock_get.return_value = '{"a": ' + token_creds.model_dump_json() + "}"
+        result = kr.list_all()
+        assert set(result) == {"a"}
+        assert isinstance(result["a"], TokenCredentials)
 
 
 class TestDelete:
-    @patch.object(keyring, "delete_password")
-    def test_returns_true_on_success(self, mock_del, credential_keyring):
-        result = credential_keyring.delete(SAMPLE_URL)
-        assert result is True
-        mock_del.assert_called_once_with("test-service", f"git:{SAMPLE_URL}")
-
-    @patch.object(keyring, "delete_password")
-    def test_returns_false_on_error(self, mock_del, credential_keyring):
-        mock_del.side_effect = keyring.errors.PasswordDeleteError("fail")
-        result = credential_keyring.delete(SAMPLE_URL)
-        assert result is False
-
-
-class TestHasCredentials:
     @patch.object(keyring, "get_password")
-    def test_returns_true_when_exists(self, mock_get, credential_keyring, http_creds):
-        mock_get.return_value = http_creds.model_dump_json()
-        assert credential_keyring.has_credentials(SAMPLE_URL) is True
+    @patch.object(keyring, "set_password")
+    def test_delete_existing_returns_true(self, _set, mock_get, kr, token_creds):
+        mock_get.return_value = '{"a": ' + token_creds.model_dump_json() + "}"
+        assert kr.delete("a") is True
 
-    @patch.object(keyring, "get_password")
-    def test_returns_false_when_missing(self, mock_get, credential_keyring):
-        mock_get.return_value = None
-        assert credential_keyring.has_credentials(SAMPLE_URL) is False
+    @patch.object(keyring, "get_password", return_value=None)
+    def test_delete_missing_returns_false(self, _get, kr):
+        assert kr.delete("a") is False

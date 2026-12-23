@@ -20,10 +20,33 @@ def test_variables_and_description_parsed():
 
 
 def test_duplicate_variable_names_rejected():
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc_info:
         TemplateManifest.model_validate(
             {"meta": {"name": "t"}, "variables": [{"name": "a"}, {"name": "a"}]}
         )
+    assert (
+        "Дублирующиеся имена переменных шаблона: a"
+        in exc_info.value.errors()[0]["msg"]
+    )
+
+
+def test_duplicate_variable_names_reported_in_first_appearance_order():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {
+                "meta": {"name": "t"},
+                "variables": [
+                    {"name": "b"},
+                    {"name": "b"},
+                    {"name": "a"},
+                    {"name": "a"},
+                ],
+            }
+        )
+    assert (
+        "Дублирующиеся имена переменных шаблона: b, a"
+        in exc_info.value.errors()[0]["msg"]
+    )
 
 
 def test_variable_optional_fields_default_to_none():

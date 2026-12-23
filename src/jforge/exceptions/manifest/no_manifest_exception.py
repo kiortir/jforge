@@ -1,7 +1,4 @@
 class NoManifestException(Exception):
 
-    def __init__(
-        self,
-        message: str = "Не найден файл манифеста шаблона (manifest.yml/.yaml/.json)",
-    ) -> None:
-        super().__init__(message)
+    def __init__(self) -> None:
+        super().__init__("Не найден файл манифеста шаблона (manifest.yml/.yaml/.json)")

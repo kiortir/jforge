@@ -76,3 +76,8 @@ class TestGitRepositoryMeta:
         )
         again = type(m).model_validate(m.model_dump(mode="json"))
         assert again.auth.credential_id == "cid"
+
+
+def test_git_branch_defaults_to_none():
+    meta = GitRepositoryMeta(url="https://example.com/repo.git")
+    assert meta.branch is None

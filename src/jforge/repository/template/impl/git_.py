@@ -1,0 +1,95 @@
+import shutil
+import tempfile
+from pathlib import Path
+
+import pygit2
+
+from jforge.dto.config.repository import GitCredentials, GitRepositoryMeta
+from jforge.exceptions.repository import RepositoryCloneException
+from jforge.git import CredentialKeyring, GitClient
+from jforge.git.resolve import resolve_credentials
+from jforge.logger import logger
+from jforge.template.template import ProjectTemplate
+
+from .._abc import TemplateRepository
+
+
+class GitTemplateRepository(TemplateRepository):
+
+    def __init__(
+        self,
+        meta: GitRepositoryMeta,
+        app_folder_path: Path,
+        cache_namespace: str = "git",
+        git_client: GitClient | None = None,
+    ):
+        self.meta = meta
+        self.app_folder_path = app_folder_path
+        self.cache_namespace = cache_namespace
+        self._git_client = git_client if git_client is not None else GitClient()
+        self._temp_path: Path | None = None
+
+    @property
+    def _cache_path(self) -> Path:
+        return self.app_folder_path / self.cache_namespace / str(self.meta.id)
+
+    def __enter__(self) -> ProjectTemplate:
+        credentials = resolve_credentials(self.meta.auth, CredentialKeyring())
+        self._refresh_cache(credentials)
+        if self.meta.branch is not None:
+            self._checkout_branch(self._cache_path, self.meta.branch)
+        self._temp_path = Path(tempfile.mkdtemp())
+        try:
+            shutil.copytree(
+                self._cache_path,
+                self._temp_path,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(".git"),
+            )
+        except BaseException:
+            # Never leak the temp dir if the copy fails.
+            shutil.rmtree(self._temp_path)
+            self._temp_path = None
+            raise
+        return ProjectTemplate(self._temp_path)
+
+    def _refresh_cache(self, credentials: GitCredentials | None) -> None:
+        cache_path = self._cache_path
+        if cache_path.exists():
+            # Refresh-on-use: update the cache from the remote. On failure the
+            # saved cache remains valid and is used as is.
+            try:
+                self._git_client.pull(cache_path, credentials)
+            except Exception:
+                logger.warning(
+                    "Не удалось обновить кэш репозитория {url}, используется сохранённый кэш",
+                    url=self.meta.url,
+                )
+        else:
+            try:
+                self._git_client.clone(self.meta.url, cache_path, credentials)
+            except Exception as exc:
+                # Drop the partial directory a failed clone may have left
+                # behind, so the next run sees no cache and re-clones.
+                if cache_path.exists():
+                    shutil.rmtree(cache_path)
+                raise RepositoryCloneException(self.meta.url) from exc
+
+    def _checkout_branch(self, cache_path: Path, branch: str) -> None:
+        repo = pygit2.Repository(str(cache_path))
+        remote_branch = repo.lookup_branch(f"origin/{branch}", pygit2.GIT_BRANCH_REMOTE)
+        if remote_branch is None:
+            # The branch is absent in the remote: stay on the current head.
+            return
+        local_branch = repo.lookup_branch(branch, pygit2.GIT_BRANCH_LOCAL)
+        commit = remote_branch.peel()
+        if local_branch is None:
+            local_branch = repo.branches.local.create(branch, commit)
+        else:
+            local_branch.set_target(commit.id)
+        repo.checkout(local_branch)
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._temp_path is not None:
+            shutil.rmtree(self._temp_path)
+            self._temp_path = None

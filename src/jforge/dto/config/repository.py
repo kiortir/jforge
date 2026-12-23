@@ -52,7 +52,7 @@ class GitRepositoryMeta(TemplateRepositoryMeta):
     type: Literal[RepositoryTypeEnum.GIT] = RepositoryTypeEnum.GIT
 
     url: str
-    branch: str = "main"
+    branch: str | None = None
     commit: str | None = None
     auth: GitAuthRef | None = None
 

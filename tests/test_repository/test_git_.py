@@ -1,0 +1,96 @@
+from unittest.mock import Mock
+
+import pygit2
+import pytest
+
+from jforge.dto.config.repository import GitRepositoryMeta
+from jforge.exceptions.repository import RepositoryCloneException
+from jforge.repository.template.impl.git_ import GitTemplateRepository
+
+
+def commit_file(work, repo, rel: str, content: str) -> None:
+    target = work / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    repo.index.add_all()
+    repo.index.write()
+    signature = pygit2.Signature("tester", "tester@example.com")
+    parents = [] if repo.head_is_unborn else [repo.head.target]
+    repo.create_commit("HEAD", signature, signature, f"add {rel}", repo.index.write_tree(), parents)
+
+
+@pytest.fixture
+def remote(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    repo = pygit2.init_repository(str(work))
+    commit_file(work, repo, "app.txt", "hello={{ name }}\n")
+    bare = tmp_path / "remote.git"
+    pygit2.clone_repository(str(work), str(bare), bare=True)
+    return work, repo, bare
+
+
+def test_first_entry_clones_into_cache(remote, tmp_path):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+    with GitTemplateRepository(meta, data_dir) as template:
+        cache = data_dir / "git" / str(meta.id)
+        assert (cache / "app.txt").exists()
+        assert template.path != cache
+        assert (template.path / "app.txt").read_text(encoding="utf-8") == "hello={{ name }}\n"
+
+
+def test_second_entry_pulls_without_reclone(remote, tmp_path):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+    provider = GitTemplateRepository(meta, data_dir)
+    client = provider._git_client
+    client.clone = Mock(side_effect=client.clone)
+    with provider:
+        pass
+    commit_file(work, repo, "app.txt", "hello=world\n")
+    repo.remotes.create("origin", str(bare))
+    repo.remotes["origin"].push([f"refs/heads/{repo.head.shorthand}"])
+    with provider as template:
+        assert (template.path / "app.txt").read_text(encoding="utf-8") == "hello=world\n"
+    assert client.clone.call_count == 1
+
+
+def test_offline_uses_cached_copy(remote, tmp_path):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+    provider = GitTemplateRepository(meta, data_dir)
+    provider._git_client.pull = Mock(side_effect=RuntimeError("network down"))
+    with provider:
+        pass
+    with provider as template:
+        assert (template.path / "app.txt").exists()
+
+
+def test_temp_copy_has_no_git(remote, tmp_path):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    with GitTemplateRepository(meta, tmp_path / "data") as template:
+        assert not (template.path / ".git").exists()
+
+
+def test_branch_checkout(remote, tmp_path):
+    work, repo, bare = remote
+    repo.branches.local.create("dev", repo.head.peel())
+    repo.set_head("refs/heads/dev")
+    commit_file(work, repo, "dev.txt", "dev content\n")
+    repo.remotes.create("origin", str(bare))
+    repo.remotes["origin"].push([f"refs/heads/{repo.head.shorthand}", "refs/heads/dev"])
+    meta = GitRepositoryMeta(url=str(bare), branch="dev")
+    with GitTemplateRepository(meta, tmp_path / "data") as template:
+        assert (template.path / "dev.txt").exists()
+
+
+def test_clone_failure_raises(tmp_path):
+    meta = GitRepositoryMeta(url=str(tmp_path / "missing.git"))
+    with pytest.raises(RepositoryCloneException):
+        with GitTemplateRepository(meta, tmp_path / "data"):
+            pass

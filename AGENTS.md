@@ -26,34 +26,31 @@ or git remotes), then generates a project from a chosen template.
 ## Common commands
 
 ```bash
-uv run jforge                  # run the CLI (see known gap below)
+uv run jforge                  # run the CLI
 uv run python -m jforge.main   # run via module entry point
+uvx --from . jforge            # run without installing into the project environment
 uv run pytest                  # run tests
 uv sync                        # install dependencies
 ```
-
-> **Known gap:** `pyproject.toml` declares `jforge = "jforge:main"`, but the
-> package `__init__.py` is empty and `main()` lives in `jforge/main.py`. Until
-> fixed, prefer `uv run python -m jforge.main`. (There is no lint/typecheck
-> task configured yet.)
 
 ## Project layout
 
 ```
 src/jforge/
-├── main.py                # typer app, command registration
+├── main.py                # typer app, command registration (repo group, create)
 ├── logger.py              # loguru logger re-export
 ├── cli/
-│   ├── commands/          # typer commands (init, repo)
-│   └── prompts/           # questionary prompts; generic Prompt[T] ABC
-├── service/               # application services (RepositoryManager)
+│   ├── commands/          # typer commands (repo, create)
+│   └── prompts/           # questionary prompts; generic Prompt[T] ABC,
+│                          #   repository prompts, ask_variables
+├── service/               # application services (RepositoryManager, GenerationService)
 ├── config/                # config managers (LocalConfigManager)
-├── repository/template/   # TemplateRepository ABC + provider impls
-├── template/              # ProjectTemplate + manifest loader
+├── repository/template/   # TemplateRepository ABC + provider impls + open_repository factory
+├── template/              # ProjectTemplate, manifest loader, jinja2 renderer
 ├── git/                   # GitClient, CredentialKeyring
-├── dto/                   # pydantic data models (config, template)
+├── dto/                   # pydantic data models (config, template manifest)
 ├── enums/                 # StrEnums (repository type, ...)
-└── exceptions/            # domain-grouped exceptions
+└── exceptions/            # domain-grouped exceptions (manifest, prompt, repository, template)
 ```
 
 See `docs/architecture/overview.md` for responsibilities and dependency rules.

@@ -11,19 +11,24 @@ discovered, stored, cached, and consumed.
 
 2. **Repository is an abstraction.** A repository is defined by the
    `TemplateRepository` contract, not by where its content lives. Concrete
-   providers - currently `LocalTemplateRepository` and (planned)
-   `GitTemplateRepository` - implement that contract. New providers (archive,
-   HTTP tarball, OCI, ...) can be added later without changing consumers.
+   providers - currently `LocalTemplateRepository` and `GitTemplateRepository` -
+   implement that contract. New providers (archive, HTTP tarball, OCI, ...) can
+   be added later without changing consumers.
 
 3. **Repository lifecycle.** Every repository goes through four stages:
    1. **Persist metadata** - a `*RepositoryMeta` DTO is saved to `config.json`.
    2. **Cache content** - the provider copies/clones content into a local cache
       under the platform data dir.
    3. **Refresh on use (when possible)** - at use time the provider updates the
-      cache if the source can be re-fetched (e.g. `git pull`). Providers whose
-      source is immutable or offline skip this stage.
-   4. **Consume** - the repository yields a `ProjectTemplate` via the context
-      manager protocol.
+      cache from its source: git providers `pull` (falling back to the saved
+      cache when the remote is unreachable), the local provider rebuilds the
+      cache as a full copy of the source folder.
+   4. **Consume** - the repository yields a `ProjectTemplate` pointing at a
+      **temporary copy** of the cache: on entry the provider copies the cache
+      into a fresh temp directory (excluding `.git`), on exit that copy is
+      deleted. The cache itself always stays in the data dir - rendering
+      neither touches it nor the template source, and `.git` never reaches the
+      generated project.
 
 4. **Added via CLI.** Repositories are registered through the `jforge repo add`
    command. Their **metadata** lives in the tool's data dir (`config.json`),
@@ -37,7 +42,8 @@ Stored config, validated by pydantic. Polymorphic via a `type` discriminator.
 
 - `TemplateRepositoryMeta` - base; carries `id` (UUIDv7), `description`, and an
   abstract `identity` property.
-- `GitRepositoryMeta` - adds `url`, `branch`, `commit`, `credentials`.
+- `GitRepositoryMeta` - adds `url`, `branch`, `commit`, and `auth` - a stored
+  `GitAuthRef` that references credentials without carrying the secret.
 - `LocalRepositoryMeta` - adds `path`.
 - `RepositoryMeta` - discriminated
   `Union[GitRepositoryMeta, LocalRepositoryMeta]` on the `type` field.
@@ -54,16 +60,28 @@ class TemplateRepository(ABC):
 
 A repository is a **context manager** that yields a ready `ProjectTemplate`.
 This guarantees resources (clones, temp dirs) are set up and torn down
-symmetrically.
+symmetrically: the cache lives in the data dir, while the `ProjectTemplate`
+served to consumers points at a temporary `.git`-free copy of that cache.
+
+### Factory (`repository/template/factory.py`)
+
+`open_repository(meta, app_data_dir)` maps the concrete `*RepositoryMeta` type
+to its provider class and returns the not-yet-entered `TemplateRepository`.
+Consumers (e.g. the `create` command) never instantiate providers directly;
+adding a provider extends the factory, not its callers.
 
 ### Provider implementations (`repository/template/impl/`)
 
-- `local.py` -> `LocalTemplateRepository` - reads from a cached copy at
-  `<data_dir>/<namespace>/<id>`. Source is a local folder; no refresh stage.
-- `git_.py` -> `GitTemplateRepository` - **planned**. Lifecycle: clone into
-  cache on first use, `pull` on subsequent uses (refresh-on-use), yield
-  `ProjectTemplate` from the working tree. Uses `GitClient` +
-  `CredentialKeyring`.
+- `local.py` -> `LocalTemplateRepository` - cache at `<data_dir>/local/<id>`.
+  Refresh-on-use rebuilds the cache as a full copy of the source folder (the
+  source itself is only read, never modified); no git metadata is involved.
+- `git_.py` -> `GitTemplateRepository` - cache at `<data_dir>/git/<id>`.
+  Lifecycle: clone into the cache on first use, `pull` on subsequent uses
+  (refresh-on-use; if the pull fails, the saved cache is used as is), optional
+  `branch` checkout. Uses `GitClient` + `CredentialKeyring`.
+
+Both providers yield `ProjectTemplate` from a temporary copy of the cache
+without `.git`, created on `__enter__` and removed on `__exit__`.
 
 > Each provider constructor receives its `*RepositoryMeta`, the app data dir
 > path, and a cache namespace. Cache layout: `<data_dir>/<namespace>/<id>`.
@@ -112,9 +130,13 @@ Touch points, in order:
    `entrypoint.REPOSITORY_PROMPTS`.
 4. **Impl** - add `<name>.py` under `repository/template/impl/` implementing
    `TemplateRepository` (context manager yielding `ProjectTemplate`); honour the
-   four-stage lifecycle, including refresh-on-use where possible.
-5. **Cache namespace** - choose a stable namespace for the provider's cache dir.
-6. **Tests** - mirror the structure under `tests/`.
+   four-stage lifecycle, including refresh-on-use where possible, and serve the
+   template from a temporary `.git`-free copy of the cache.
+5. **Factory** - extend `open_repository` (`repository/template/factory.py`)
+   with the new meta type.
+6. **Cache namespace** - choose a stable namespace for the provider's cache dir.
+7. **Tests** - mirror the structure under `tests/`.
 
-Because everything keys off the discriminator and the ABC, no consumer
-(`RepositoryManager`, commands) needs to change.
+Because everything keys off the discriminator and the ABC, the only wiring
+point beyond the new files is the `open_repository` factory; `RepositoryManager`
+and commands stay unchanged.

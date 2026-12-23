@@ -94,3 +94,25 @@ def test_clone_failure_raises(tmp_path):
     with pytest.raises(RepositoryCloneException):
         with GitTemplateRepository(meta, tmp_path / "data"):
             pass
+
+
+def test_existing_branch_moves_to_new_remote_tip(remote, tmp_path):
+    work, repo, bare = remote
+    repo.branches.local.create("dev", repo.head.peel())
+    repo.set_head("refs/heads/dev")
+    commit_file(work, repo, "dev.txt", "dev content\n")
+    repo.remotes.create("origin", str(bare))
+    repo.remotes["origin"].push([f"refs/heads/{repo.head.shorthand}", "refs/heads/dev"])
+    meta = GitRepositoryMeta(url=str(bare), branch="dev")
+    data_dir = tmp_path / "data"
+    provider = GitTemplateRepository(meta, data_dir)
+    with provider as template:
+        assert (template.path / "dev.txt").read_text(encoding="utf-8") == "dev content\n"
+    commit_file(work, repo, "dev2.txt", "dev v2\n")
+    repo.remotes["origin"].push([f"refs/heads/{repo.head.shorthand}"])
+    with provider as template:
+        assert (template.path / "dev2.txt").read_text(encoding="utf-8") == "dev v2\n"
+    cache = data_dir / "git" / str(meta.id)
+    cache_repo = pygit2.Repository(str(cache))
+    assert cache_repo.head.shorthand == "dev"
+    assert cache_repo.branches.local["dev"].target == cache_repo.branches.remote["origin/dev"].target

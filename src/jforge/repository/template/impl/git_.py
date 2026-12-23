@@ -72,7 +72,7 @@ class GitTemplateRepository(TemplateRepository):
                 # Drop the partial directory a failed clone may have left
                 # behind, so the next run sees no cache and re-clones.
                 if cache_path.exists():
-                    shutil.rmtree(cache_path)
+                    shutil.rmtree(cache_path, ignore_errors=True)
                 raise RepositoryCloneException(self.meta.url) from exc
 
     def _checkout_branch(self, cache_path: Path, branch: str) -> None:

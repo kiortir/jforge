@@ -1,5 +1,4 @@
 import pytest
-
 import questionary
 
 from jforge.cli.prompts.repository.entrypoint import select_registered_repository

@@ -4,6 +4,16 @@ from typer.testing import CliRunner
 from jforge.main import app
 
 
+class FakePath:
+    """questionary.path stand-in resolving to a preset destination."""
+
+    def __init__(self, dest):
+        self._dest = dest
+
+    def ask(self):
+        return str(self._dest)
+
+
 @pytest.fixture
 def config_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(
@@ -89,15 +99,7 @@ def test_create_dest_prompt_when_dest_omitted(config_dir, template, tmp_path, mo
     import questionary
 
     dest = tmp_path / "dest"
-
-    class FakePath:
-        def __init__(self, message, **kwargs):
-            pass
-
-        def ask(self):
-            return str(dest)
-
-    monkeypatch.setattr(questionary, "path", lambda *a, **k: FakePath(*a, **k))
+    monkeypatch.setattr(questionary, "path", lambda *a, **k: FakePath(dest))
     result = CliRunner().invoke(
         app, ["create", str(template), "--set", "service_name=svc", "--set", "port=1"]
     )
@@ -115,15 +117,7 @@ def test_create_from_registered_repository(config_dir, template, tmp_path, monke
     meta = LocalRepositoryMeta(path=template)
     RepositoryManager(LocalConfigManager()).add(meta)
     dest = tmp_path / "dest"
-
-    class FakePath:
-        def __init__(self, message, **kwargs):
-            pass
-
-        def ask(self):
-            return str(dest)
-
-    monkeypatch.setattr(questionary, "path", lambda *a, **k: FakePath(*a, **k))
+    monkeypatch.setattr(questionary, "path", lambda *a, **k: FakePath(dest))
     monkeypatch.setattr(
         "jforge.cli.commands.create.select_registered_repository", lambda metas: meta
     )
@@ -132,3 +126,32 @@ def test_create_from_registered_repository(config_dir, template, tmp_path, monke
     )
     assert result.exit_code == 0, result.output
     assert (tmp_path / "dest" / "svc" / "app.py").exists()
+
+
+def test_create_dest_prompt_cancelled(config_dir, template, tmp_path, monkeypatch):
+    import questionary
+
+    from jforge.config.local_config import LocalConfigManager
+    from jforge.dto.config.repository import LocalRepositoryMeta
+    from jforge.service.repository_manager import RepositoryManager
+
+    meta = LocalRepositoryMeta(path=template)
+    RepositoryManager(LocalConfigManager()).add(meta)
+
+    class FakeSelect:
+        def __init__(self, message, **kwargs):
+            pass
+
+        def ask(self):
+            return meta
+
+    def raise_keyboard_interrupt(*args, **kwargs):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(questionary, "select", lambda *a, **k: FakeSelect(*a, **k))
+    monkeypatch.setattr(questionary, "path", raise_keyboard_interrupt)
+    result = CliRunner().invoke(
+        app, ["create", "--set", "service_name=svc", "--set", "port=1"]
+    )
+    assert result.exit_code == 1
+    assert "Отменено" in result.output

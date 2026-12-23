@@ -33,4 +33,4 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-markers = ["network: tests requiring network access (deselected by default in CI)"]
+markers = ["network: tests requiring network access"]

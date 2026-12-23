@@ -19,6 +19,7 @@ from jforge.exceptions.prompt import (
     UnknownVariableException,
 )
 from jforge.exceptions.repository import (
+    RepositoryBranchCheckoutException,
     RepositoryCloneException,
     TemplateSourceNotFoundException,
 )
@@ -41,6 +42,7 @@ _DOMAIN_EXCEPTIONS = (
     TemplateRenderException,
     TemplateSourceNotFoundException,
     RepositoryCloneException,
+    RepositoryBranchCheckoutException,
     UnknownVariableException,
     MissingVariableValueException,
 )

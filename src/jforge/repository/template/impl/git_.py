@@ -5,7 +5,10 @@ from pathlib import Path
 import pygit2
 
 from jforge.dto.config.repository import GitCredentials, GitRepositoryMeta
-from jforge.exceptions.repository import RepositoryCloneException
+from jforge.exceptions.repository import (
+    RepositoryBranchCheckoutException,
+    RepositoryCloneException,
+)
 from jforge.git import CredentialKeyring, GitClient
 from jforge.git.resolve import resolve_credentials
 from jforge.logger import logger
@@ -55,7 +58,7 @@ class GitTemplateRepository(TemplateRepository):
 
     def _refresh_cache(self, credentials: GitCredentials | None) -> None:
         cache_path = self._cache_path
-        if cache_path.exists():
+        if (cache_path / ".git").is_dir():
             # Refresh-on-use: update the cache from the remote. On failure the
             # saved cache remains valid and is used as is.
             try:
@@ -65,29 +68,45 @@ class GitTemplateRepository(TemplateRepository):
                     "Не удалось обновить кэш репозитория {url}, используется сохранённый кэш",
                     url=self.meta.url,
                 )
-        else:
-            try:
-                self._git_client.clone(self.meta.url, cache_path, credentials)
-            except Exception as exc:
-                # Drop the partial directory a failed clone may have left
-                # behind, so the next run sees no cache and re-clones.
-                if cache_path.exists():
-                    shutil.rmtree(cache_path, ignore_errors=True)
+            return
+
+        if cache_path.exists():
+            # A directory without .git is not a usable cache (e.g. a partial
+            # clone left behind): remove it and clone fresh.
+            self._remove_path(cache_path)
+        try:
+            self._git_client.clone(self.meta.url, cache_path, credentials)
+        except BaseException as exc:
+            # Drop the partial directory a failed or interrupted clone may have
+            # left behind, so the next run sees no cache and re-clones.
+            self._remove_path(cache_path)
+            if isinstance(exc, Exception):
                 raise RepositoryCloneException(self.meta.url) from exc
+            raise
+
+    @staticmethod
+    def _remove_path(path: Path) -> None:
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        elif path.exists():
+            path.unlink(missing_ok=True)
 
     def _checkout_branch(self, cache_path: Path, branch: str) -> None:
-        repo = pygit2.Repository(str(cache_path))
-        remote_branch = repo.lookup_branch(f"origin/{branch}", pygit2.GIT_BRANCH_REMOTE)
-        if remote_branch is None:
-            # The branch is absent in the remote: stay on the current head.
-            return
-        local_branch = repo.lookup_branch(branch, pygit2.GIT_BRANCH_LOCAL)
-        commit = remote_branch.peel()
-        if local_branch is None:
-            local_branch = repo.branches.local.create(branch, commit)
-        else:
-            local_branch.set_target(commit.id)
-        repo.checkout(local_branch)
+        try:
+            repo = pygit2.Repository(str(cache_path))
+            remote_branch = repo.lookup_branch(f"origin/{branch}", pygit2.GIT_BRANCH_REMOTE)
+            if remote_branch is None:
+                # The branch is absent in the remote: stay on the current head.
+                return
+            local_branch = repo.lookup_branch(branch, pygit2.GIT_BRANCH_LOCAL)
+            commit = remote_branch.peel()
+            if local_branch is None:
+                local_branch = repo.branches.local.create(branch, commit)
+            else:
+                local_branch.set_target(commit.id)
+            repo.checkout(local_branch)
+        except (pygit2.GitError, ValueError) as exc:
+            raise RepositoryBranchCheckoutException(branch, self.meta.url) from exc
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._temp_path is not None:

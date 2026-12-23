@@ -1,10 +1,14 @@
+from pathlib import Path
 from unittest.mock import Mock
 
 import pygit2
 import pytest
 
 from jforge.dto.config.repository import GitRepositoryMeta
-from jforge.exceptions.repository import RepositoryCloneException
+from jforge.exceptions.repository import (
+    RepositoryBranchCheckoutException,
+    RepositoryCloneException,
+)
 from jforge.repository.template.impl.git_ import GitTemplateRepository
 
 
@@ -94,6 +98,68 @@ def test_clone_failure_raises(tmp_path):
     with pytest.raises(RepositoryCloneException):
         with GitTemplateRepository(meta, tmp_path / "data"):
             pass
+
+
+def test_interrupted_clone_cleans_partial_cache_and_retry_succeeds(remote, tmp_path):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+    provider = GitTemplateRepository(meta, data_dir)
+    client = provider._git_client
+    original_clone = client.clone
+
+    def interrupted_clone(url, path, credentials=None):
+        cache = Path(path)
+        cache.mkdir(parents=True)
+        (cache / "partial.txt").write_text("partial", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    client.clone = interrupted_clone
+    with pytest.raises(KeyboardInterrupt):
+        with provider:
+            pass
+    cache = data_dir / "git" / str(meta.id)
+    assert not cache.exists()
+
+    client.clone = original_clone
+    with provider as template:
+        assert (template.path / "app.txt").exists()
+
+
+def test_cache_without_git_dir_is_recloned(remote, tmp_path):
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare))
+    data_dir = tmp_path / "data"
+    cache = data_dir / "git" / str(meta.id)
+    cache.mkdir(parents=True)
+    (cache / "stale.txt").write_text("stale", encoding="utf-8")
+    with GitTemplateRepository(meta, data_dir) as template:
+        assert (template.path / "app.txt").exists()
+        assert not (template.path / "stale.txt").exists()
+
+
+def test_branch_checkout_failure_wrapped(remote, tmp_path, monkeypatch):
+    import types
+
+    work, repo, bare = remote
+    meta = GitRepositoryMeta(url=str(bare), branch="dev")
+    provider = GitTemplateRepository(meta, tmp_path / "data")
+
+    def broken_repository(*args, **kwargs):
+        raise pygit2.GitError("boom")
+
+    fake_pygit2 = types.SimpleNamespace(
+        Repository=broken_repository,
+        GitError=pygit2.GitError,
+        GIT_BRANCH_REMOTE=pygit2.GIT_BRANCH_REMOTE,
+    )
+    monkeypatch.setattr("jforge.repository.template.impl.git_.pygit2", fake_pygit2)
+    with pytest.raises(RepositoryBranchCheckoutException) as excinfo:
+        with provider:
+            pass
+    message = str(excinfo.value)
+    assert "dev" in message
+    assert str(bare) in message
 
 
 def test_existing_branch_moves_to_new_remote_tip(remote, tmp_path):

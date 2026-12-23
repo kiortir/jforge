@@ -32,12 +32,18 @@ class LocalTemplateRepository(TemplateRepository):
             raise TemplateSourceNotFoundException(source_path)
         self._refresh_cache(source_path)
         self._temp_path = Path(tempfile.mkdtemp())
-        shutil.copytree(
-            self._cache_path,
-            self._temp_path,
-            dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns(".git"),
-        )
+        try:
+            shutil.copytree(
+                self._cache_path,
+                self._temp_path,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(".git"),
+            )
+        except BaseException:
+            # Never leak the temp dir if the copy fails.
+            shutil.rmtree(self._temp_path)
+            self._temp_path = None
+            raise
         return ProjectTemplate(self._temp_path)
 
     def _refresh_cache(self, source_path: Path) -> None:

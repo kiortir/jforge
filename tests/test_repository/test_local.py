@@ -73,6 +73,21 @@ def test_git_directory_excluded_from_temp_copy(tmp_path):
         assert (template.path / "file.txt").exists()
 
 
+def test_cache_keeps_git_folder(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / ".git").mkdir()
+    (source / ".git" / "HEAD").write_text("ref\n", encoding="utf-8")
+    (source / "file.txt").write_text("x", encoding="utf-8")
+    meta = LocalRepositoryMeta(path=source)
+    data_dir = tmp_path / "data"
+    with LocalTemplateRepository(meta, data_dir):
+        cache = data_dir / "local" / str(meta.id)
+        assert (cache / ".git").exists()
+        assert (cache / ".git" / "HEAD").exists()
+        assert (cache / "file.txt").exists()
+
+
 def test_missing_source_raises(layout):
     source, data_dir = layout
     meta = LocalRepositoryMeta(path=data_dir / "nope")

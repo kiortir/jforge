@@ -1,5 +1,6 @@
 import re
 from pathlib import Path
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from jforge.dto.config.repository import (
     GitRepositoryMeta,
@@ -20,6 +21,14 @@ def _looks_like_git_url(arg: str) -> bool:
     return arg.startswith(_URL_SCHEMES) or bool(_SCP_LIKE_URL.match(arg))
 
 
+def _direct_source_id(identity: str) -> UUID:
+    return uuid5(NAMESPACE_URL, identity)
+
+
+def _git_source_identity(url: str, branch: str | None) -> str:
+    return url if branch is None else f"{url}#{branch}"
+
+
 class GenerationService:
 
     def __init__(self, repository_manager: RepositoryManager):
@@ -30,9 +39,11 @@ class GenerationService:
 
     def resolve_template_meta(self, arg: str) -> RepositoryMeta:
         if Path(arg).is_dir():
-            return LocalRepositoryMeta(path=Path(arg))
+            identity = str(Path(arg).resolve())
+            return LocalRepositoryMeta(id=_direct_source_id(identity), path=Path(arg))
         if _looks_like_git_url(arg):
-            return GitRepositoryMeta(url=arg)
+            identity = _git_source_identity(arg, branch=None)
+            return GitRepositoryMeta(id=_direct_source_id(identity), url=arg)
         raise InvalidTemplateSourceException(arg)
 
     def get_variable_specs(self, template: ProjectTemplate) -> list[TemplateVariable]:

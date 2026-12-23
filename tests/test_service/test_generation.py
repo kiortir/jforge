@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
@@ -46,6 +47,23 @@ def test_resolve_git_url_forms(service, url):
     assert isinstance(meta, GitRepositoryMeta)
     assert meta.url == url
     assert meta.branch is None
+
+
+def test_resolve_local_folder_uses_deterministic_id(service, tmp_path):
+    folder = tmp_path / "tpl"
+    folder.mkdir()
+    meta = service.resolve_template_meta(str(folder))
+    expected = uuid5(NAMESPACE_URL, str(folder.resolve()))
+    assert meta.id == expected
+    assert service.resolve_template_meta(str(folder)).id == expected
+
+
+def test_resolve_git_url_uses_deterministic_id(service):
+    url = "https://host/repo.git"
+    meta = service.resolve_template_meta(url)
+    expected = uuid5(NAMESPACE_URL, url)
+    assert meta.id == expected
+    assert service.resolve_template_meta(url).id == expected
 
 
 def test_get_registered_round_trip(service, tmp_path):

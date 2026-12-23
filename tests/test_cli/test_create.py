@@ -52,6 +52,26 @@ def test_create_noninteractive_success(config_dir, template, tmp_path):
     assert "Проект создан" in result.output
 
 
+def test_direct_creates_reuse_single_cache_entry_and_refresh(config_dir, template, tmp_path):
+    first_dest = tmp_path / "first"
+    second_dest = tmp_path / "second"
+    args = ["--set", "service_name=svc", "--set", "port=1"]
+
+    first = CliRunner().invoke(app, ["create", str(template), str(first_dest), *args])
+    assert first.exit_code == 0, first.output
+    assert (first_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1\n"
+
+    (template / "{{ service_name }}" / "app.py").write_text(
+        "port={{ port }} updated\n", encoding="utf-8"
+    )
+    second = CliRunner().invoke(app, ["create", str(template), str(second_dest), *args])
+    assert second.exit_code == 0, second.output
+
+    cache_entries = list((config_dir / "local").iterdir())
+    assert len(cache_entries) == 1
+    assert (second_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1 updated\n"
+
+
 def test_create_var_with_default_not_asked(config_dir, template, tmp_path):
     dest = tmp_path / "dest"
     result = CliRunner().invoke(app, ["create", str(template), str(dest), "--set", "service_name=svc"])

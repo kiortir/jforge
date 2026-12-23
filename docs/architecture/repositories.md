@@ -40,8 +40,10 @@ discovered, stored, cached, and consumed.
 
 Stored config, validated by pydantic. Polymorphic via a `type` discriminator.
 
-- `TemplateRepositoryMeta` - base; carries `id` (UUIDv7), `description`, and an
-  abstract `identity` property.
+- `TemplateRepositoryMeta` - base; carries `id` (UUIDv7 for registered
+  repositories; deterministic UUIDv5 for direct `create` sources - see
+  "Identity & deduplication"), `description`, and an abstract `identity`
+  property.
 - `GitRepositoryMeta` - adds `url`, `branch`, `commit`, and `auth` - a stored
   `GitAuthRef` that references credentials without carrying the secret.
 - `LocalRepositoryMeta` - adds `path`.
@@ -116,6 +118,25 @@ Each `*RepositoryMeta` exposes an `identity` tuple used to detect duplicates:
 
 Two registrations with the same identity are rejected by `RepositoryManager.add`
 (`RepositoryAlreadyExists`).
+
+### Direct-source ids (cache reuse)
+
+A template passed directly to `jforge create` (`<path>` or `<url>`) is not
+persisted in `config.json`; the service builds a transient meta for it. So that
+repeated direct creates reuse one cache entry instead of leaking unreachable
+cache directories, its `id` is deterministic:
+`uuid.uuid5(uuid.NAMESPACE_URL, identity_string)` where `identity_string` is:
+
+| Provider | Identity string |
+|---|---|
+| local | `str(resolved source path)` |
+| git | `url` when `branch` is `None`, otherwise `f"{url}#{branch}"` |
+
+Direct creates never set a `branch`, so in practice the git identity string is
+the URL itself. The cache lives at `<data_dir>/<namespace>/<id>` and
+refresh-on-use keeps it current; two identical direct creates therefore share
+exactly one cache entry. Registered repositories keep their persisted UUIDv7
+`id`.
 
 ## Adding a new provider
 

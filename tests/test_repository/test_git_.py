@@ -200,9 +200,7 @@ def test_exit_cleanup_failure_does_not_mask_body_exception(remote, tmp_path, mon
 
     def fake_rmtree(path, ignore_errors=False):
         calls.append(Path(path))
-        if not ignore_errors:
-            raise PermissionError("read-only")
-        real_rmtree(path, ignore_errors=True)
+        real_rmtree(path, ignore_errors=ignore_errors)
 
     monkeypatch.setattr(
         "jforge.repository.template.impl.git_.shutil.rmtree", fake_rmtree

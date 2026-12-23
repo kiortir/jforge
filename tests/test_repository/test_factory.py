@@ -1,11 +1,9 @@
 import pytest
 
-from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
+from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta, TemplateRepositoryMeta
 from jforge.repository.template.factory import open_repository
 from jforge.repository.template.impl.git_ import GitTemplateRepository
 from jforge.repository.template.impl.local import LocalTemplateRepository
-
-from jforge.dto.config.repository import TemplateRepositoryMeta
 
 
 def test_factory_returns_local(tmp_path):

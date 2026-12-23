@@ -29,7 +29,7 @@ on foundations. Foundations must never import from `cli`, `service`,
 
 | Package | Responsibility |
 |---|---|
-| `main.py` | Builds the typer app and registers command groups (`repo`, `init`). |
+| `main.py` | Builds the typer app and registers the command group (`repo`). |
 | `cli/commands/` | Typer command implementations. Thin: orchestrate prompts + services, no business logic. |
 | `cli/prompts/` | Interactive `questionary` flows. Generic `Prompt[T]` ABC; one impl per interactive task. |
 | `service/` | Application services that coordinate repositories/config. Owns business rules (e.g. `RepositoryManager`: add/remove/lookup, dedup). |

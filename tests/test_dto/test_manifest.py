@@ -179,6 +179,12 @@ def test_plugin_path_rejects_absolute_and_dotdot():
         )
     assert "относительным" in exc_info.value.errors()[0]["msg"]
 
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {"meta": {"name": "t"}, "plugins": [{"path": "C:/abs/plugin.py"}]}
+        )
+    assert "относительным" in exc_info.value.errors()[0]["msg"]
+
     for dotdot_path in ("../outside/plugin.py", "hooks/../plugin.py"):
         with pytest.raises(ValidationError) as exc_info:
             TemplateManifest.model_validate(

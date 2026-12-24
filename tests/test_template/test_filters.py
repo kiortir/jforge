@@ -1,5 +1,3 @@
-import re
-
 import pytest
 
 from jforge.exceptions.template import TemplateRenderException

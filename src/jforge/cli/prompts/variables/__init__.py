@@ -5,6 +5,7 @@ import questionary
 
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import (
+    ComputedVariablePresetException,
     MissingVariableValueException,
     UnknownVariableException,
 )
@@ -13,7 +14,13 @@ from jforge.exceptions.prompt import (
 def ask_variables(
     specs: Sequence[TemplateVariable], preset: dict[str, str]
 ) -> dict[str, str]:
-    """Collect template variable values: from --set preset, from defaults, or interactively."""
+    """Collect template variable values: from --set preset, from defaults, or interactively.
+
+    Computed specs (``computed`` set) are skipped: their values are resolved later,
+    so they are never asked and never required — a preset key targeting one is an error.
+    Typed specs (``type`` set, e.g. maven) are resolved later too; without a preset
+    they are left out of the result, a preset key is recorded as-is (pin semantics).
+    """
     declared_names = [spec.name for spec in specs]
     for key in preset:
         if key not in declared_names:
@@ -21,10 +28,22 @@ def ask_variables(
                 f"Неизвестная переменная '{key}'. Объявлены: {', '.join(declared_names)}"
             )
 
+    for spec in specs:
+        if spec.computed is not None and spec.name in preset:
+            raise ComputedVariablePresetException(
+                f"Переменная '{spec.name}' вычисляется автоматически и не задаётся через --set"
+            )
+
     values: dict[str, str] = {}
     for spec in specs:
+        if spec.computed is not None:
+            continue
+
         if spec.name in preset:
             values[spec.name] = preset[spec.name]
+            continue
+
+        if spec.type is not None:
             continue
 
         if not sys.stdin.isatty():

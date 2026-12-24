@@ -3,7 +3,11 @@ import pytest
 
 from jforge.cli.prompts.variables import ask_variables
 from jforge.dto.template.manifest import TemplateVariable
-from jforge.exceptions.prompt import MissingVariableValueException, UnknownVariableException
+from jforge.exceptions.prompt import (
+    ComputedVariablePresetException,
+    MissingVariableValueException,
+    UnknownVariableException,
+)
 
 
 class FakeStdin:
@@ -73,3 +77,64 @@ def test_cancelled_prompt_raises_keyboard_interrupt(monkeypatch):
     monkeypatch.setattr(questionary, "text", fake_text)
     with pytest.raises(KeyboardInterrupt):
         ask_variables([TemplateVariable(name="a")], {})
+
+
+def test_computed_skipped_without_prompt(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    monkeypatch.setattr(
+        questionary, "text", lambda *a, **k: pytest.fail("prompt должен быть пропущен")
+    )
+    specs = [
+        TemplateVariable(name="group_id", default="a.b"),
+        TemplateVariable(
+            name="package_path",
+            computed="{{ group_id | replace('.', '/') | lower }}",
+        ),
+    ]
+    assert ask_variables(specs, {}) == {"group_id": "a.b"}
+
+
+def test_preset_on_computed_raises(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [
+        TemplateVariable(name="group_id"),
+        TemplateVariable(
+            name="package_path",
+            computed="{{ group_id | replace('.', '/') | lower }}",
+        ),
+    ]
+    with pytest.raises(ComputedVariablePresetException):
+        ask_variables(specs, {"package_path": "manual"})
+
+
+def test_maven_skipped_without_prompt(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    monkeypatch.setattr(
+        questionary, "text", lambda *a, **k: pytest.fail("prompt должен быть пропущен")
+    )
+    specs = [
+        TemplateVariable(
+            name="artifact",
+            type="maven",
+            artifact="com.example:app",
+            repo="central",
+            channel="release",
+        ),
+        TemplateVariable(name="regular", default="x"),
+    ]
+    assert ask_variables(specs, {}) == {"regular": "x"}
+
+
+def test_maven_preset_recorded(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [
+        TemplateVariable(
+            name="artifact",
+            type="maven",
+            artifact="com.example:app",
+            repo="central",
+        ),
+    ]
+    assert ask_variables(specs, {"artifact": "com.example:pinned"}) == {
+        "artifact": "com.example:pinned"
+    }

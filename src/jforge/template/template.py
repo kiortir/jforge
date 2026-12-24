@@ -1,5 +1,5 @@
+from functools import cached_property
 from pathlib import Path
-from threading import Lock
 
 from pydantic import ValidationError
 
@@ -34,15 +34,12 @@ class ProjectTemplate:
 
     def __init__(self, path: Path):
         self.path = path
-        self._manifest: TemplateManifest | None = None
-        self._manifest_lock = Lock()
 
-    @property
+    # Template files are immutable during a create run, so parsing once per
+    # instance is safe; repeated accesses are plain attribute hits.
+    @cached_property
     def manifest(self) -> TemplateManifest:
-        with self._manifest_lock:
-            if self._manifest is None:
-                self._manifest = self._load_manifest()
-            return self._manifest
+        return self._load_manifest()
 
     def _load_manifest(self) -> TemplateManifest:
         manifest_path = self._find_manifest()

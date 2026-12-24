@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -5,8 +6,10 @@ import questionary
 import typer
 
 from jforge.cli.prompts.repository.entrypoint import select_registered_repository
+from jforge.cli.prompts.trust import ask_consent
 from jforge.cli.prompts.variables import ask_variables
 from jforge.config.local_config import LocalConfigManager
+from jforge.config.trust import TrustManager
 from jforge.dto.config.repository import RepositoryMeta
 from jforge.exceptions.manifest import (
     IllegalManifestExtension,
@@ -14,7 +17,16 @@ from jforge.exceptions.manifest import (
     MultipleManifestException,
     NoManifestException,
 )
+from jforge.exceptions.plugins import (
+    PluginExecutionException,
+    PluginLintException,
+    PluginNetworkUnavailableException,
+    PluginProtocolException,
+    UntrustedPluginException,
+)
 from jforge.exceptions.prompt import (
+    ComputedVariablePresetException,
+    InvalidPresetValueException,
     MissingVariableValueException,
     UnknownVariableException,
 )
@@ -24,11 +36,17 @@ from jforge.exceptions.repository import (
     TemplateSourceNotFoundException,
 )
 from jforge.exceptions.template import (
+    ComputedCycleException,
+    ComputedRenderException,
     DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
+    MavenExtraMissingException,
+    MavenResolutionException,
     TemplateRenderException,
 )
+from jforge.plugins.runner import PluginRunner
+from jforge.plugins.runtime import PluginRuntime
 from jforge.repository.template.factory import open_repository
 from jforge.service.generation import GenerationService
 from jforge.service.repository_manager import RepositoryManager
@@ -42,11 +60,22 @@ _DOMAIN_EXCEPTIONS = (
     DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     TemplateRenderException,
+    ComputedCycleException,
+    ComputedRenderException,
+    MavenExtraMissingException,
+    MavenResolutionException,
     TemplateSourceNotFoundException,
     RepositoryCloneException,
     RepositoryBranchCheckoutException,
     UnknownVariableException,
     MissingVariableValueException,
+    ComputedVariablePresetException,
+    InvalidPresetValueException,
+    PluginLintException,
+    PluginExecutionException,
+    PluginProtocolException,
+    PluginNetworkUnavailableException,
+    UntrustedPluginException,
 )
 
 _NO_REGISTERED_MESSAGE = (
@@ -114,14 +143,53 @@ def create(
     preset = _parse_set_values(set_values)
     config_manager = LocalConfigManager()
     service = GenerationService(RepositoryManager(config_manager))
+    runner = PluginRunner(
+        PluginRuntime(),
+        TrustManager(config_manager.data_dir),
+        consent=ask_consent,
+    )
     try:
         meta = _resolve_meta(service, template)
         with open_repository(meta, config_manager.data_dir) as tpl:
             specs = service.get_variable_specs(tpl)
             values = ask_variables(specs, preset)
+            values = service.resolve_values(specs, values)
+            values = runner.run_pre_render(
+                specs,
+                meta.identity_string,
+                tpl.manifest.meta.name,
+                tpl.path,
+                values,
+                trust_flag=trust,
+                interactive=sys.stdin.isatty(),
+            )
             dest_path = _resolve_dest(dest)
             service.ensure_dest_not_in_source(meta, dest_path)
             result = service.generate(tpl.path, values, dest_path)
+            # The post-hook seam stays inside the with block: repositories
+            # yield a temporary template copy that is removed on exit. The
+            # project is already generated, so a post-hook failure reports
+            # both facts and keeps the project on disk.
+            try:
+                runner.run_post_render(
+                    specs,
+                    meta.identity_string,
+                    tpl.manifest.meta.name,
+                    tpl.path,
+                    values,
+                    trust_flag=trust,
+                    interactive=sys.stdin.isatty(),
+                    dest=dest_path,
+                )
+            except PluginExecutionException as exc:
+                typer.echo(f"Проект создан, но пост-хук упал: {exc}")
+                raise typer.Exit(1)
+            except _DOMAIN_EXCEPTIONS as exc:
+                typer.echo(str(exc))
+                raise typer.Exit(1)
+            except KeyboardInterrupt:
+                typer.echo("Отменено")
+                raise typer.Exit(1)
     except _DOMAIN_EXCEPTIONS as exc:
         typer.echo(str(exc))
         raise typer.Exit(1)

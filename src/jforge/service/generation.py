@@ -13,6 +13,8 @@ from jforge.exceptions.template import (
     InvalidTemplateSourceException,
 )
 from jforge.service.repository_manager import RepositoryManager
+from jforge.template.computed import resolve_computed
+from jforge.template.maven import resolve_maven
 from jforge.template.renderer import render_template
 from jforge.template.template import ProjectTemplate
 
@@ -51,6 +53,17 @@ class GenerationService:
 
     def get_variable_specs(self, template: ProjectTemplate) -> list[TemplateVariable]:
         return list(template.manifest.variables)
+
+    def resolve_values(
+        self, specs: list[TemplateVariable], values: dict[str, str]
+    ) -> dict[str, str]:
+        """Resolve computed variables first, then typed (maven) variables.
+
+        Computed results merge into ``values`` before maven resolution, and
+        preset keys (pins) are kept as-is by both resolvers.
+        """
+        values.update(resolve_computed(specs, values))
+        return resolve_maven(specs, values)
 
     def ensure_dest_not_in_source(self, meta: RepositoryMeta, dest: Path) -> None:
         if not isinstance(meta, LocalRepositoryMeta):

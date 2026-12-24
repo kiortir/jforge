@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,16 @@ from jforge.exceptions.manifest import (
     MultipleManifestException,
     NoManifestException,
 )
+from jforge.exceptions.plugins import (
+    PluginExecutionException,
+    PluginLintException,
+    PluginNetworkUnavailableException,
+    PluginProtocolException,
+    UntrustedPluginException,
+)
 from jforge.exceptions.prompt import (
+    ComputedVariablePresetException,
+    InvalidPresetValueException,
     MissingVariableValueException,
     UnknownVariableException,
 )
@@ -20,12 +31,18 @@ from jforge.exceptions.repository import (
     TemplateSourceNotFoundException,
 )
 from jforge.exceptions.template import (
+    ComputedCycleException,
+    ComputedRenderException,
     DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
+    MavenExtraMissingException,
+    MavenResolutionException,
     TemplateRenderException,
 )
 from jforge.main import app
+from jforge.plugins import worker as worker_module
+from jforge.plugins.protocol import decode_response, encode_request
 from jforge.service.generation import GenerationService
 
 
@@ -64,6 +81,152 @@ def template(tmp_path):
     (root / "{{ service_name }}").mkdir()
     (root / "{{ service_name }}" / "app.py").write_text("port={{ port }}\n", encoding="utf-8")
     return root
+
+
+class FakeRuntime:
+    """``PluginRuntime`` double: the real worker in a host subprocess.
+
+    Mirrors ``tests/test_plugins/test_runner.py`` so create's plugin seam is
+    exercised over the true host-worker protocol without the wasm asset.
+    """
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def run(self, plugin_path, request, *, scratch, allow_network, timeout=30.0):
+        if allow_network:
+            raise PluginNetworkUnavailableException(
+                "Сетевые операции в плагинах недоступны"
+            )
+        self.calls.append((plugin_path, request))
+        completed = subprocess.run(
+            [sys.executable, str(worker_module.__file__), str(plugin_path), str(scratch)],
+            input=encode_request(request),
+            capture_output=True,
+            encoding="utf-8",
+            timeout=timeout,
+        )
+        lines = [line for line in completed.stdout.splitlines() if line.strip()]
+        if not lines:
+            raise PluginExecutionException(
+                f"Воркер не вернул ответ; stderr: {completed.stderr.strip()}"
+            )
+        return decode_response(lines[-1])
+
+
+class ConsentStub:
+    """Test double for the cli ``ask_consent`` callable."""
+
+    def __init__(self, decision: str) -> None:
+        self.decision = decision
+        self.calls: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
+
+    def __call__(self, template_name, identity, plugin_files, capabilities) -> str:
+        self.calls.append(
+            (template_name, identity, tuple(plugin_files), tuple(capabilities))
+        )
+        return self.decision
+
+
+class _InteractiveStdin:
+    def isatty(self) -> bool:
+        return True
+
+
+class _InteractiveSys:
+    """``sys`` stand-in whose stdin reports a TTY.
+
+    CliRunner always replaces the real ``sys.stdin`` with a non-tty
+    buffer, so create's ``sys.stdin.isatty()`` seam is faked per module.
+    """
+
+    def __init__(self) -> None:
+        self.stdin = _InteractiveStdin()
+
+
+def _write_computed_template(root: Path) -> None:
+    (root / "manifest.yml").write_text(
+        "meta:\n"
+        "  name: demo\n"
+        "variables:\n"
+        "  - name: group_id\n"
+        "  - name: group_path\n"
+        '    computed: "group/{{ group_id | replace(\'.\', \'/\') }}"\n',
+        encoding="utf-8",
+    )
+    artifact = root / "{{ group_path }}" / "app.txt"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("group={{ group_path }}\n", encoding="utf-8")
+
+
+def _write_maven_template(root: Path) -> None:
+    (root / "manifest.yml").write_text(
+        "meta:\n"
+        "  name: demo\n"
+        "variables:\n"
+        "  - name: spring_web\n"
+        "    type: maven\n"
+        "    artifact: org.springframework:spring-web\n"
+        "    repo: https://example.invalid/m2\n"
+        "    channel: release\n",
+        encoding="utf-8",
+    )
+    (root / "build.txt").write_text("spring_web={{ spring_web }}\n", encoding="utf-8")
+
+
+_COMPUTE_PLUGIN = "\n".join(
+    [
+        "def compute(values, scratch):",
+        "    return {'greeting': 'hello ' + values['app_name']}",
+    ]
+)
+
+_FAILING_POST_PLUGIN = "\n".join(
+    [
+        "def after_generate(dest, values, scratch):",
+        "    raise RuntimeError('post boom')",
+    ]
+)
+
+
+def _write_compute_plugin_template(root: Path) -> None:
+    manifest = "\n".join(
+        [
+            "meta:",
+            "  name: demo",
+            "variables:",
+            "  - name: app_name",
+            "plugins:",
+            "  - path: plugins/hooks.py",
+            "    entrypoints: [compute]",
+        ]
+    )
+    (root / "manifest.yml").write_text(manifest + "\n", encoding="utf-8")
+    (root / "plugins").mkdir()
+    (root / "plugins" / "hooks.py").write_text(
+        _COMPUTE_PLUGIN + "\n", encoding="utf-8"
+    )
+    (root / "hello.txt").write_text("{{ greeting }}\n", encoding="utf-8")
+
+
+def _write_post_plugin_template(root: Path) -> None:
+    manifest = "\n".join(
+        [
+            "meta:",
+            "  name: demo",
+            "variables:",
+            "  - name: app_name",
+            "plugins:",
+            "  - path: plugins/post.py",
+            "    entrypoints: [after_generate]",
+        ]
+    )
+    (root / "manifest.yml").write_text(manifest + "\n", encoding="utf-8")
+    (root / "plugins").mkdir()
+    (root / "plugins" / "post.py").write_text(
+        _FAILING_POST_PLUGIN + "\n", encoding="utf-8"
+    )
+    (root / "hello.txt").write_text("app={{ app_name }}\n", encoding="utf-8")
 
 
 def test_create_noninteractive_success(config_dir, template, tmp_path):
@@ -145,7 +308,138 @@ def test_create_accepts_trust_flags(config_dir, template, tmp_path, flag):
     assert result.exit_code == 0, result.output
 
 
-def test_create_without_template_and_no_registered(config_dir, tmp_path):
+def test_create_computed_and_render(config_dir, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    _write_computed_template(root)
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app, ["create", str(root), str(dest), "--set", "group_id=a.b"]
+    )
+    assert result.exit_code == 0, result.output
+    artifact = dest / "group" / "a" / "b" / "app.txt"
+    assert artifact.read_text(encoding="utf-8") == "group=group/a/b\n"
+
+    rejected = CliRunner().invoke(
+        app, ["create", str(root), str(tmp_path / "other"), "--set", "group_path=x"]
+    )
+    assert rejected.exit_code == 1
+    assert "group_path" in rejected.output
+    assert "вычисляется автоматически" in rejected.output
+
+
+def test_create_maven_pinned_skips_network(config_dir, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    _write_maven_template(root)
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app, ["create", str(root), str(dest), "--set", "spring_web=1.2.3"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (dest / "build.txt").read_text(encoding="utf-8") == "spring_web=1.2.3\n"
+
+
+def test_create_plugin_end_to_end(config_dir, tmp_path, monkeypatch):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    _write_compute_plugin_template(root)
+    runtime = FakeRuntime()
+    monkeypatch.setattr(create_module, "PluginRuntime", lambda: runtime)
+    consent = ConsentStub("once")
+    monkeypatch.setattr(create_module, "ask_consent", consent)
+    monkeypatch.setattr(create_module, "sys", _InteractiveSys())
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app, ["create", str(root), str(dest), "--set", "app_name=svc"]
+    )
+    assert result.exit_code == 0, result.output
+    assert (dest / "hello.txt").read_text(encoding="utf-8") == "hello svc\n"
+    assert len(consent.calls) == 1
+    assert consent.calls[0][0] == "demo"
+    assert consent.calls[0][2] == ("plugins/hooks.py",)
+    assert consent.calls[0][3] == ()
+    assert len(runtime.calls) == 1
+
+
+def test_create_plugin_non_tty_aborts(config_dir, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    _write_compute_plugin_template(root)
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app, ["create", str(root), str(dest), "--set", "app_name=svc"]
+    )
+    assert result.exit_code == 1
+    assert "доверие не выдано" in result.output
+    assert not dest.exists()
+
+
+def test_post_hook_failure_keeps_project(config_dir, tmp_path, monkeypatch):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    _write_post_plugin_template(root)
+    monkeypatch.setattr(create_module, "PluginRuntime", lambda: FakeRuntime())
+    monkeypatch.setattr(create_module, "ask_consent", ConsentStub("once"))
+    monkeypatch.setattr(create_module, "sys", _InteractiveSys())
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app, ["create", str(root), str(dest), "--set", "app_name=svc"]
+    )
+    assert result.exit_code == 1
+    assert "пост-хук" in result.output
+    assert "post boom" in result.output
+    # The generated project stays: a post-hook failure is never a rollback.
+    assert (dest / "hello.txt").read_text(encoding="utf-8") == "app=svc\n"
+
+
+_PLUGIN_EXCEPTION_CASES = (
+    ("PluginLintException", lambda: PluginLintException("плагин не прошёл проверку")),
+    ("PluginExecutionException", lambda: PluginExecutionException("compute boom")),
+    ("PluginProtocolException", lambda: PluginProtocolException("нарушен протокол")),
+    (
+        "UntrustedPluginException",
+        lambda: UntrustedPluginException("доверие не выдано"),
+    ),
+    (
+        "PluginNetworkUnavailableException",
+        lambda: PluginNetworkUnavailableException("сеть недоступна"),
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    "make_exception",
+    [case[1] for case in _PLUGIN_EXCEPTION_CASES],
+    ids=[case[0] for case in _PLUGIN_EXCEPTION_CASES],
+)
+def test_plugin_exception_is_echoed_and_exits_1(
+    config_dir, template, tmp_path, monkeypatch, make_exception
+):
+    exc = make_exception()
+
+    class _RaisingRunner:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run_pre_render(self, *args, **kwargs):
+            raise exc
+
+    monkeypatch.setattr(create_module, "PluginRunner", _RaisingRunner)
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(tmp_path / "dest"),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert result.exit_code == 1
+    assert str(exc) in result.output
     result = CliRunner().invoke(app, ["create"])
     assert result.exit_code == 1
     assert "jforge repo add" in result.output
@@ -378,6 +672,34 @@ _DOMAIN_EXCEPTION_CASES = (
         False,
     ),
     (
+        "ComputedCycleException",
+        lambda: ComputedCycleException("циклическая зависимость"),
+        GenerationService,
+        "resolve_values",
+        False,
+    ),
+    (
+        "ComputedRenderException",
+        lambda: ComputedRenderException("ошибка вычисления"),
+        GenerationService,
+        "resolve_values",
+        False,
+    ),
+    (
+        "MavenExtraMissingException",
+        lambda: MavenExtraMissingException("установите extra"),
+        GenerationService,
+        "resolve_values",
+        False,
+    ),
+    (
+        "MavenResolutionException",
+        lambda: MavenResolutionException("не удалось загрузить metadata"),
+        GenerationService,
+        "resolve_values",
+        False,
+    ),
+    (
         "TemplateSourceNotFoundException",
         lambda: TemplateSourceNotFoundException(Path("нет-папки")),
         create_module,
@@ -410,6 +732,20 @@ _DOMAIN_EXCEPTION_CASES = (
     (
         "MissingVariableValueException",
         lambda: MissingVariableValueException("переменная не задана"),
+        create_module,
+        "ask_variables",
+        False,
+    ),
+    (
+        "ComputedVariablePresetException",
+        lambda: ComputedVariablePresetException("вычисляется автоматически"),
+        create_module,
+        "ask_variables",
+        False,
+    ),
+    (
+        "InvalidPresetValueException",
+        lambda: InvalidPresetValueException("некорректное значение"),
         create_module,
         "ask_variables",
         False,

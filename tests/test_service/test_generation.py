@@ -7,6 +7,7 @@ from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.template import (
+    ComputedCycleException,
     DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
@@ -96,6 +97,40 @@ def test_get_variable_specs(service, tmp_path):
     assert service.get_variable_specs(ProjectTemplate(root)) == [
         TemplateVariable(name="a", default="x")
     ]
+
+
+def test_resolve_values_merges_computed(service):
+    specs = [
+        TemplateVariable(name="group_id"),
+        TemplateVariable(
+            name="group_path", computed="group/{{ group_id | replace('.', '/') }}"
+        ),
+    ]
+    resolved = service.resolve_values(specs, {"group_id": "a.b"})
+    assert resolved == {"group_id": "a.b", "group_path": "group/a/b"}
+
+
+def test_resolve_values_pins_maven_without_fetch(service):
+    specs = [
+        TemplateVariable(
+            name="spring_web",
+            type="maven",
+            artifact="org.springframework:spring-web",
+            repo="https://example.invalid/m2",
+            channel="release",
+        ),
+    ]
+    resolved = service.resolve_values(specs, {"spring_web": "1.2.3"})
+    assert resolved == {"spring_web": "1.2.3"}
+
+
+def test_resolve_values_propagates_computed_cycle(service):
+    specs = [
+        TemplateVariable(name="a", computed="{{ b }}"),
+        TemplateVariable(name="b", computed="{{ a }}"),
+    ]
+    with pytest.raises(ComputedCycleException):
+        service.resolve_values(specs, {})
 
 
 def test_generate_renders(service, tmp_path):

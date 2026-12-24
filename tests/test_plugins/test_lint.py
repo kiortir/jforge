@@ -1,5 +1,6 @@
-import pytest
 from pathlib import Path
+
+import pytest
 
 from jforge.exceptions.plugins import PluginLintException
 from jforge.plugins.lint import lint_plugin

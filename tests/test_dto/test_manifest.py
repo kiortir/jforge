@@ -276,3 +276,29 @@ def test_manifest_exceptions_have_russian_messages():
     assert "manifest" in str(NoManifestException())
     assert ".yml" in str(IllegalManifestExtension())
     assert "manifest.yml" in str(InvalidManifestException(Path("manifest.yml")))
+
+
+def test_multiselect_requires_options():
+    with pytest.raises(ValidationError, match="должна иметь непустой список options"):
+        TemplateVariable(name="s", kind="multiselect")
+
+
+def test_multiselect_default_must_be_list_from_options():
+    with pytest.raises(
+        ValidationError, match="значение default должно быть списком из options"
+    ):
+        TemplateVariable(name="s", kind="multiselect", options=["a"], default="a")
+    with pytest.raises(
+        ValidationError, match="значение default должно быть списком из options"
+    ):
+        TemplateVariable(name="s", kind="multiselect", options=["a"], default=["a", "x"])
+
+
+def test_multiselect_valid_default():
+    v = TemplateVariable(name="s", kind="multiselect", options=["a", "b"], default=["b"])
+    assert v.default == ["b"]
+
+
+def test_when_requires_type():
+    with pytest.raises(ValidationError, match="Поле when допустимо только вместе с type"):
+        TemplateVariable(name="v", when="'x' in required")

@@ -7,19 +7,22 @@ from pydantic import BaseModel, Field, model_validator
 class TemplateVariable(BaseModel):
     name: str
     prompt: str | None = None
-    default: str | None = None
-    kind: Literal["text", "choice", "confirm", "int", "float", "password"] | None = None
+    default: str | list[str] | None = None
+    kind: Literal["text", "choice", "confirm", "int", "float", "password", "multiselect"] | None = None
     options: list[str] | None = None
     computed: str | None = None
     type: Literal["maven"] | None = None
     artifact: str | None = None
     repo: str | None = None
     channel: Literal["release", "latest", "snapshot"] | None = None
+    when: str | None = None
 
     @model_validator(mode="after")
     def check_variable_kind_consistency(self) -> "TemplateVariable":
         if self.channel is not None and self.type is None:
             raise ValueError("Поле channel допустимо только вместе с type")
+        if self.when is not None and self.type is None:
+            raise ValueError("Поле when допустимо только вместе с type")
         if self.computed is not None:
             self._check_no_conflicting_fields(
                 forbidden=("prompt", "default", "kind", "options", "type"),
@@ -44,6 +47,18 @@ class TemplateVariable(BaseModel):
             if self.default is not None and self.default not in self.options:
                 raise ValueError(
                     "Переменная с kind=choice: значение default должно быть одним из options"
+                )
+        if self.kind == "multiselect":
+            if not self.options:
+                raise ValueError(
+                    "Переменная с kind=multiselect должна иметь непустой список options"
+                )
+            default_is_valid_list = isinstance(self.default, list) and all(
+                item in self.options for item in self.default
+            )
+            if self.default is not None and not default_is_valid_list:
+                raise ValueError(
+                    "Переменная с kind=multiselect: значение default должно быть списком из options"
                 )
         if self.kind == "confirm":
             if self.default is not None and self.default not in ("true", "false"):

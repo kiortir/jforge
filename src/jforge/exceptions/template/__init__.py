@@ -5,6 +5,8 @@ from .destination_inside_template_source_exception import (
 )
 from .destination_not_empty_exception import DestinationNotEmptyException
 from .invalid_template_source_exception import InvalidTemplateSourceException
+from .maven_extra_missing_exception import MavenExtraMissingException
+from .maven_resolution_exception import MavenResolutionException
 from .template_render_exception import TemplateRenderException
 
 __all__ = (
@@ -13,5 +15,7 @@ __all__ = (
     "DestinationInsideTemplateSourceException",
     "DestinationNotEmptyException",
     "InvalidTemplateSourceException",
+    "MavenExtraMissingException",
+    "MavenResolutionException",
     "TemplateRenderException",
 )

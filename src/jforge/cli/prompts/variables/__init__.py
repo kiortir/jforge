@@ -6,6 +6,7 @@ import questionary
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import (
     ComputedVariablePresetException,
+    InvalidPresetValueException,
     MissingVariableValueException,
     UnknownVariableException,
 )
@@ -20,6 +21,9 @@ def ask_variables(
     so they are never asked and never required — a preset key targeting one is an error.
     Typed specs (``type`` set, e.g. maven) are resolved later too; without a preset
     they are left out of the result, a preset key is recorded as-is (pin semantics).
+
+    Regular specs are prompted by their declared ``kind`` (text/choice/confirm/
+    int/float/password) and both preset and typed-in values are validated against it.
     """
     declared_names = [spec.name for spec in specs]
     for key in preset:
@@ -40,7 +44,7 @@ def ask_variables(
             continue
 
         if spec.name in preset:
-            values[spec.name] = preset[spec.name]
+            values[spec.name] = _validate_kind_value(spec, preset[spec.name])
             continue
 
         if spec.type is not None:
@@ -55,11 +59,55 @@ def ask_variables(
                 f"укажите --set {spec.name}=... или default в манифесте"
             )
 
-        answer = questionary.text(
-            spec.prompt or spec.name, default=spec.default or ""
-        ).ask()
+        answer = _ask_by_kind(spec)
         if answer is None:
             raise KeyboardInterrupt
-        values[spec.name] = answer
+        values[spec.name] = _validate_kind_value(spec, answer)
 
     return values
+
+
+def _ask_by_kind(spec: TemplateVariable) -> str | None:
+    """Ask one variable interactively via the prompt function its kind selects."""
+    message = spec.prompt or spec.name
+    if spec.kind == "choice":
+        return questionary.select(message, choices=spec.options or []).ask()
+    if spec.kind == "confirm":
+        confirmed = questionary.confirm(message, default=spec.default == "true").ask()
+        return None if confirmed is None else ("true" if confirmed else "false")
+    if spec.kind == "password":
+        return questionary.password(message).ask()
+    # "text", "int" and "float" (and unset kind) use the plain text prompt;
+    # int/float answers are parsed afterwards by _validate_kind_value
+    return questionary.text(message, default=spec.default or "").ask()
+
+
+def _validate_kind_value(spec: TemplateVariable, value: str) -> str:
+    """Check a --set preset or typed-in value against the variable's declared kind."""
+    if spec.kind == "int":
+        try:
+            int(value)
+        except ValueError as exc:
+            raise InvalidPresetValueException(
+                f"Некорректное значение --set {spec.name}=...: ожидалось целое число"
+            ) from exc
+    elif spec.kind == "float":
+        try:
+            float(value)
+        except ValueError as exc:
+            raise InvalidPresetValueException(
+                f"Некорректное значение --set {spec.name}=...: ожидалось число"
+            ) from exc
+    elif spec.kind == "choice":
+        options = spec.options or []
+        if value not in options:
+            raise InvalidPresetValueException(
+                f"Некорректное значение --set {spec.name}=...: "
+                f"допустимые варианты: {', '.join(options)}"
+            )
+    elif spec.kind == "confirm" and value not in ("true", "false"):
+        raise InvalidPresetValueException(
+            f"Некорректное значение --set {spec.name}=...: "
+            f"допустимы только 'true' или 'false'"
+        )
+    return value

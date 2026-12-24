@@ -27,6 +27,20 @@ def test_roundtrip_persist(data_dir):
     assert fresh.is_trusted("git|https://example.com|main", "a" * 64)
 
 
+def test_store_file_is_utf8_encoded(data_dir):
+    identity = "git|https://пример.тест|main"
+    manager = TrustManager(data_dir)
+    manager.remember(identity, "a" * 64)
+
+    # On non-UTF-8 locales (e.g. cp1251) an unencoded write_text produces
+    # bytes that must not silently depend on the machine locale.
+    raw = (data_dir / "trust.json").read_bytes().decode("utf-8")
+    assert identity in raw
+
+    fresh = TrustManager(data_dir)
+    assert fresh.is_trusted(identity, "a" * 64)
+
+
 def test_hash_mismatch_not_trusted(data_dir):
     manager = TrustManager(data_dir)
     manager.remember("git|https://example.com|main", "a" * 64)

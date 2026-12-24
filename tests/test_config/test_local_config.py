@@ -57,6 +57,18 @@ def test_save_persists_changes(manager, temp_dir):
     assert loaded.repositories[0].description == "Test"
 
 
+def test_config_file_is_utf8_encoded(manager, temp_dir):
+    manager.config.repositories.append(
+        GitRepositoryMeta(url="https://пример.тест", description="Тестовые шаблоны")
+    )
+    manager.save(manager.config)
+
+    # On non-UTF-8 locales (e.g. cp1251) an unencoded write_text produces
+    # bytes that must not silently depend on the machine locale.
+    raw = (temp_dir / "config.json").read_bytes().decode("utf-8")
+    assert "Тестовые шаблоны" in raw
+
+
 def test_config_lazy_loaded(manager):
     assert manager._config is None
     _ = manager.config

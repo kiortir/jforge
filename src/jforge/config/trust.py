@@ -31,12 +31,16 @@ class TrustManager:
 
     def _load(self) -> TrustStore:
         if self._file.exists():
-            return TrustStore.model_validate_json(self._file.read_text())
+            return TrustStore.model_validate_json(
+                self._file.read_text(encoding="utf-8")
+            )
         return TrustStore()
 
     def _save(self) -> None:
         self._dir.mkdir(parents=True, exist_ok=True)
-        self._file.write_text(self._ensure_loaded().model_dump_json(indent=2))
+        self._file.write_text(
+            self._ensure_loaded().model_dump_json(indent=2), encoding="utf-8"
+        )
 
     def is_trusted(self, identity: str, plugin_hash: str) -> bool:
         return any(

@@ -55,6 +55,179 @@ def test_variable_optional_fields_default_to_none():
     assert variable.default is None
 
 
+def test_computed_variable_valid():
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "variables": [{"name": "ts", "computed": "plugins/now.py:compute"}],
+        }
+    )
+    assert manifest.variables[0].computed == "plugins/now.py:compute"
+
+
+def test_computed_with_prompt_rejected():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {
+                "meta": {"name": "t"},
+                "variables": [
+                    {"name": "ts", "computed": "p", "prompt": "TS?", "default": "x"}
+                ],
+            }
+        )
+    assert "computed" in exc_info.value.errors()[0]["msg"]
+
+
+def test_maven_requires_artifact_and_repo():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {"meta": {"name": "t"}, "variables": [{"name": "lib", "type": "maven"}]}
+        )
+    assert "artifact" in exc_info.value.errors()[0]["msg"]
+
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {
+                "meta": {"name": "t"},
+                "variables": [{"name": "lib", "type": "maven", "artifact": "g:a:1.0"}],
+            }
+        )
+    assert "repo" in exc_info.value.errors()[0]["msg"]
+
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "variables": [
+                {
+                    "name": "lib",
+                    "type": "maven",
+                    "artifact": "g:a:1.0",
+                    "repo": "central",
+                }
+            ],
+        }
+    )
+    assert manifest.variables[0].artifact == "g:a:1.0"
+    assert manifest.variables[0].repo == "central"
+
+
+def test_choice_requires_options_and_default_in_options():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {
+                "meta": {"name": "t"},
+                "variables": [{"name": "db", "kind": "choice", "prompt": "DB?"}],
+            }
+        )
+    assert "options" in exc_info.value.errors()[0]["msg"]
+
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {
+                "meta": {"name": "t"},
+                "variables": [
+                    {
+                        "name": "db",
+                        "kind": "choice",
+                        "prompt": "DB?",
+                        "options": ["postgres", "mysql"],
+                        "default": "sqlite",
+                    }
+                ],
+            }
+        )
+    assert "default" in exc_info.value.errors()[0]["msg"]
+
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "variables": [
+                {
+                    "name": "db",
+                    "kind": "choice",
+                    "prompt": "DB?",
+                    "options": ["postgres", "mysql"],
+                    "default": "postgres",
+                }
+            ],
+        }
+    )
+    assert manifest.variables[0].options == ["postgres", "mysql"]
+
+
+def test_duplicate_names_still_rejected():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {
+                "meta": {"name": "t"},
+                "variables": [
+                    {"name": "a", "kind": "text"},
+                    {"name": "a", "computed": "plugins/p.py:compute"},
+                ],
+            }
+        )
+    assert (
+        "Дублирующиеся имена переменных шаблона: a"
+        in exc_info.value.errors()[0]["msg"]
+    )
+
+
+def test_plugin_path_rejects_absolute_and_dotdot():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {"meta": {"name": "t"}, "plugins": [{"path": "/abs/plugin.py"}]}
+        )
+    assert "относительным" in exc_info.value.errors()[0]["msg"]
+
+    for dotdot_path in ("../outside/plugin.py", "hooks/../plugin.py"):
+        with pytest.raises(ValidationError) as exc_info:
+            TemplateManifest.model_validate(
+                {"meta": {"name": "t"}, "plugins": [{"path": dotdot_path}]}
+            )
+        assert ".." in exc_info.value.errors()[0]["msg"]
+
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "plugins": [
+                {
+                    "path": "plugins/compute.py",
+                    "entrypoints": ["compute"],
+                    "capabilities": ["network"],
+                }
+            ],
+        }
+    )
+    plugin = manifest.plugins[0]
+    assert plugin.path == "plugins/compute.py"
+    assert plugin.entrypoints == ["compute"]
+    assert plugin.capabilities == ["network"]
+
+
+def test_channel_requires_type():
+    with pytest.raises(ValidationError) as exc_info:
+        TemplateManifest.model_validate(
+            {"meta": {"name": "t"}, "variables": [{"name": "lib", "channel": "latest"}]}
+        )
+    assert "channel" in exc_info.value.errors()[0]["msg"]
+
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "variables": [
+                {
+                    "name": "lib",
+                    "type": "maven",
+                    "artifact": "g:a:1.0",
+                    "repo": "central",
+                    "channel": "snapshot",
+                }
+            ],
+        }
+    )
+    assert manifest.variables[0].channel == "snapshot"
+
+
 def test_manifest_exceptions_have_russian_messages():
     from jforge.exceptions.manifest import (
         IllegalManifestExtension,

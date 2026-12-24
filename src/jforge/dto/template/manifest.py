@@ -1,3 +1,6 @@
+from pathlib import PurePosixPath
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -5,6 +8,51 @@ class TemplateVariable(BaseModel):
     name: str
     prompt: str | None = None
     default: str | None = None
+    kind: Literal["text", "choice", "confirm", "int", "float", "password"] | None = None
+    options: list[str] | None = None
+    computed: str | None = None
+    type: Literal["maven"] | None = None
+    artifact: str | None = None
+    repo: str | None = None
+    channel: Literal["release", "latest", "snapshot"] | None = None
+
+    @model_validator(mode="after")
+    def check_variable_kind_consistency(self) -> "TemplateVariable":
+        if self.channel is not None and self.type is None:
+            raise ValueError("Поле channel допустимо только вместе с type")
+        if self.computed is not None:
+            self._check_no_conflicting_fields(
+                forbidden=("prompt", "default", "kind", "options", "type"),
+                message_prefix="Вычисляемая переменная (computed) не допускает поля: ",
+            )
+            return self
+        if self.type is not None:
+            self._check_no_conflicting_fields(
+                forbidden=("prompt", "default", "kind"),
+                message_prefix="Типизированная переменная (type) не допускает поля: ",
+            )
+            if self.type == "maven" and (not self.artifact or not self.repo):
+                raise ValueError(
+                    "Для переменной с type=maven необходимо указать artifact и repo"
+                )
+            return self
+        if self.kind == "choice":
+            if not self.options:
+                raise ValueError(
+                    "Переменная с kind=choice должна иметь непустой список options"
+                )
+            if self.default is not None and self.default not in self.options:
+                raise ValueError(
+                    "Переменная с kind=choice: значение default должно быть одним из options"
+                )
+        return self
+
+    def _check_no_conflicting_fields(
+        self, forbidden: tuple[str, ...], message_prefix: str
+    ) -> None:
+        conflicts = [field for field in forbidden if getattr(self, field) is not None]
+        if conflicts:
+            raise ValueError(message_prefix + ", ".join(conflicts))
 
 
 class TemplateMetadata(BaseModel):
@@ -12,9 +60,42 @@ class TemplateMetadata(BaseModel):
     description: str | None = None
 
 
+class PluginSpec(BaseModel):
+    path: str
+    entrypoints: list[Literal["compute", "before_render", "after_generate"]] = Field(
+        default_factory=list
+    )
+    capabilities: list[Literal["network"]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_plugin_path_shape(self) -> "PluginSpec":
+        if not self.path:
+            raise ValueError("Путь к плагину не может быть пустым")
+        posix_path = PurePosixPath(self.path)
+        if "\\" in self.path:
+            raise ValueError(
+                "Путь к плагину должен быть в posix-формате, с разделителем «/»: "
+                + self.path
+            )
+        first_part = posix_path.parts[0] if posix_path.parts else ""
+        looks_absolute = posix_path.is_absolute() or (
+            len(first_part) == 2 and first_part[1] == ":" and first_part[0].isalpha()
+        )
+        if looks_absolute:
+            raise ValueError(
+                "Путь к плагину должен быть относительным, а не абсолютным: " + self.path
+            )
+        if ".." in posix_path.parts:
+            raise ValueError(
+                "Путь к плагину не должен содержать переход вверх («..»): " + self.path
+            )
+        return self
+
+
 class TemplateManifest(BaseModel):
     meta: TemplateMetadata
     variables: list[TemplateVariable] = Field(default_factory=list)
+    plugins: list[PluginSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def check_variables_names_are_unique(self) -> "TemplateManifest":

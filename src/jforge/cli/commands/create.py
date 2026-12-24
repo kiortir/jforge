@@ -43,6 +43,7 @@ from jforge.exceptions.template import (
     InvalidTemplateSourceException,
     MavenExtraMissingException,
     MavenResolutionException,
+    NoSourceDirException,
     TemplateRenderException,
 )
 from jforge.plugins.runner import PluginRunner
@@ -64,6 +65,7 @@ _DOMAIN_EXCEPTIONS = (
     ComputedRenderException,
     MavenExtraMissingException,
     MavenResolutionException,
+    NoSourceDirException,
     TemplateSourceNotFoundException,
     RepositoryCloneException,
     RepositoryBranchCheckoutException,

@@ -6,10 +6,13 @@ from pathlib import Path
 from jinja2 import StrictUndefined
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
-from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
+from jforge.exceptions.template import (
+    DestinationNotEmptyException,
+    NoSourceDirException,
+    TemplateRenderException,
+)
 from jforge.template.filters import SAFE_FILTERS
 from jforge.template.render_errors import RENDER_ERRORS, exc_message
-from jforge.template.template import MANIFEST_NAMES
 
 _ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
 _ENV.filters.update(SAFE_FILTERS)
@@ -20,6 +23,13 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
     dest = Path(dest)
 
     template_root = template_path.resolve()
+    # Convention: the manifest sits at the template root, the rendered content
+    # lives in src/. A template without src/ is invalid - fail before any
+    # destination checks so a broken template never touches the filesystem.
+    source_root = template_path / "src"
+    if not source_root.is_dir():
+        raise NoSourceDirException(template_path)
+
     dest_resolved = dest.resolve()
     if dest_resolved.is_relative_to(template_root):
         raise TemplateRenderException(
@@ -36,10 +46,8 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
 
     staging, created_ancestors = _create_staging_dir(dest)
     try:
-        for source in template_path.rglob("*"):
-            rel = source.relative_to(template_path)
-            if source.is_file() and len(rel.parts) == 1 and rel.parts[0] in MANIFEST_NAMES:
-                continue
+        for source in source_root.rglob("*"):
+            rel = source.relative_to(source_root)
             rendered_parts: list[str] = []
             for segment in rel.parts:
                 rendered_parts.extend(_render_segment(segment, rel, values))

@@ -136,7 +136,8 @@ def test_resolve_values_propagates_computed_cycle(service):
 def test_generate_renders(service, tmp_path):
     root = tmp_path / "tpl"
     root.mkdir()
-    (root / "hi.txt").write_text("Hello {{ name }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "hi.txt").write_text("Hello {{ name }}\n", encoding="utf-8")
     dest = tmp_path / "dest"
     assert service.generate(root, {"name": "world"}, dest) == dest
     assert (dest / "hi.txt").read_text(encoding="utf-8") == "Hello world\n"
@@ -186,7 +187,8 @@ def test_ensure_dest_guard_skips_git_meta(service, tmp_path):
 def test_generate_non_empty_dest_raises(service, tmp_path):
     root = tmp_path / "tpl"
     root.mkdir()
-    (root / "hi.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "hi.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
     dest.mkdir()
     (dest / "old.txt").write_text("old", encoding="utf-8")

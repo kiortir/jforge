@@ -38,6 +38,7 @@ from jforge.exceptions.template import (
     InvalidTemplateSourceException,
     MavenExtraMissingException,
     MavenResolutionException,
+    NoSourceDirException,
     TemplateRenderException,
 )
 from jforge.main import app
@@ -78,8 +79,8 @@ def template(tmp_path):
         '    default: "8080"\n',
         encoding="utf-8",
     )
-    (root / "{{ service_name }}").mkdir()
-    (root / "{{ service_name }}" / "app.py").write_text("port={{ port }}\n", encoding="utf-8")
+    (root / "src" / "{{ service_name }}").mkdir(parents=True)
+    (root / "src" / "{{ service_name }}" / "app.py").write_text("port={{ port }}\n", encoding="utf-8")
     return root
 
 
@@ -154,7 +155,7 @@ def _write_computed_template(root: Path) -> None:
         '    computed: "group/{{ group_id | replace(\'.\', \'/\') }}"\n',
         encoding="utf-8",
     )
-    artifact = root / "{{ group_path }}" / "app.txt"
+    artifact = root / "src" / "{{ group_path }}" / "app.txt"
     artifact.parent.mkdir(parents=True)
     artifact.write_text("group={{ group_path }}\n", encoding="utf-8")
 
@@ -171,7 +172,8 @@ def _write_maven_template(root: Path) -> None:
         "    channel: release\n",
         encoding="utf-8",
     )
-    (root / "build.txt").write_text("spring_web={{ spring_web }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "build.txt").write_text("spring_web={{ spring_web }}\n", encoding="utf-8")
 
 
 _COMPUTE_PLUGIN = "\n".join(
@@ -206,7 +208,8 @@ def _write_compute_plugin_template(root: Path) -> None:
     (root / "plugins" / "hooks.py").write_text(
         _COMPUTE_PLUGIN + "\n", encoding="utf-8"
     )
-    (root / "hello.txt").write_text("{{ greeting }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "hello.txt").write_text("{{ greeting }}\n", encoding="utf-8")
 
 
 def _write_post_plugin_template(root: Path) -> None:
@@ -226,7 +229,8 @@ def _write_post_plugin_template(root: Path) -> None:
     (root / "plugins" / "post.py").write_text(
         _FAILING_POST_PLUGIN + "\n", encoding="utf-8"
     )
-    (root / "hello.txt").write_text("app={{ app_name }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "hello.txt").write_text("app={{ app_name }}\n", encoding="utf-8")
 
 
 def test_create_noninteractive_success(config_dir, template, tmp_path):
@@ -249,7 +253,7 @@ def test_direct_creates_reuse_single_cache_entry_and_refresh(config_dir, templat
     assert first.exit_code == 0, first.output
     assert (first_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1\n"
 
-    (template / "{{ service_name }}" / "app.py").write_text(
+    (template / "src" / "{{ service_name }}" / "app.py").write_text(
         "port={{ port }} updated\n", encoding="utf-8"
     )
     second = CliRunner().invoke(app, ["create", str(template), str(second_dest), *args])
@@ -271,7 +275,8 @@ def test_create_missing_value_without_default_fails(config_dir, tmp_path):
     root = tmp_path / "template"
     root.mkdir()
     (root / "manifest.yml").write_text("meta:\n  name: t\nvariables:\n  - name: a\n", encoding="utf-8")
-    (root / "f.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "f.txt").write_text("x", encoding="utf-8")
     result = CliRunner().invoke(app, ["create", str(root), str(tmp_path / "dest")])
     assert result.exit_code == 1
     assert "a" in result.output
@@ -670,6 +675,13 @@ _DOMAIN_EXCEPTION_CASES = (
     (
         "TemplateRenderException",
         lambda: TemplateRenderException("ошибка рендера"),
+        GenerationService,
+        "generate",
+        False,
+    ),
+    (
+        "NoSourceDirException",
+        lambda: NoSourceDirException(Path("шаблон-без-src")),
         GenerationService,
         "generate",
         False,

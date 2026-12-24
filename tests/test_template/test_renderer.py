@@ -4,23 +4,62 @@ from pathlib import Path
 import pytest
 from jinja2.exceptions import UndefinedError
 
-from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
+from jforge.exceptions.template import (
+    DestinationNotEmptyException,
+    NoSourceDirException,
+    TemplateRenderException,
+)
 from jforge.template.renderer import render_template
+
+
+def test_missing_src_dir_raises(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    with pytest.raises(NoSourceDirException):
+        render_template(root, dest, {})
+    assert not dest.exists()
+
+
+def test_src_as_file_raises(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (root / "src").write_text("не папка", encoding="utf-8")
+    with pytest.raises(NoSourceDirException):
+        render_template(root, tmp_path / "dest", {})
+
+
+def test_content_outside_src_not_copied(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (root / "README.md").write_text("документация репозитория", encoding="utf-8")
+    (root / "plugins").mkdir()
+    (root / "plugins" / "hook.py").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "app.txt").write_text("v={{ v }}\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"v": "1"})
+    assert (dest / "app.txt").read_text(encoding="utf-8") == "v=1\n"
+    assert not (dest / "README.md").exists()
+    assert not (dest / "plugins").exists()
 
 
 @pytest.fixture
 def template(tmp_path):
     root = tmp_path / "template"
-    (root / "{{ service_name }}").mkdir(parents=True)
+    (root / "src" / "{{ service_name }}").mkdir(parents=True)
     (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
-    (root / "{{ service_name }}" / "{{ service_name }}.py").write_text(
+    (root / "src" / "{{ service_name }}" / "{{ service_name }}.py").write_text(
         "print('{{ service_name }} port={{ port }}')\n", encoding="utf-8"
     )
-    (root / "{{ service_name }}" / "nested").mkdir()
-    (root / "{{ service_name }}" / "nested" / "manifest.yml").write_text(
+    (root / "src" / "{{ service_name }}" / "nested").mkdir()
+    (root / "src" / "{{ service_name }}" / "nested" / "manifest.yml").write_text(
         "meta:\n  name: nested\n", encoding="utf-8"
     )
-    (root / "{{ service_name }}" / "blob.bin").write_bytes(b"\x00\xff{{ service_name }}")
+    (root / "src" / "{{ service_name }}" / "blob.bin").write_bytes(b"\x00\xff{{ service_name }}")
     return root
 
 
@@ -30,7 +69,7 @@ def test_renders_names_and_content(template, tmp_path):
     assert (dest / "svc" / "svc.py").read_text(encoding="utf-8") == "print('svc port=8080')\n"
 
 
-def test_root_manifest_excluded_nested_kept(template, tmp_path):
+def test_manifest_outside_src_not_copied_nested_kept(template, tmp_path):
     dest = tmp_path / "dest"
     render_template(template, dest, {"service_name": "svc", "port": "8080"})
     assert not (dest / "manifest.yml").exists()
@@ -52,7 +91,8 @@ def test_undefined_variable_raises(template, tmp_path):
 def test_unsafe_segment_parent_ref(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "{{ name }}.txt").write_text("x", encoding="utf-8")
     message = "Небезопасное имя '../evil.txt' из сегмента '{{ name }}.txt' ({{ name }}.txt)"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, tmp_path / "dest", {"name": "../evil"})
@@ -61,7 +101,8 @@ def test_unsafe_segment_parent_ref(tmp_path):
 def test_multi_segment_render_creates_nested_dirs(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "{{ name }}.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
     render_template(root, dest, {"name": "a/b"})
     assert (dest / "a" / "b.txt").read_text(encoding="utf-8") == "x"
@@ -73,8 +114,8 @@ def test_multi_segment_render_creates_nested_dirs(tmp_path):
 def test_single_segment_group_renders_flat(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "{{ pkg }}").mkdir(parents=True)
-    (root / "{{ pkg }}" / "Main.txt").write_text("x", encoding="utf-8")
+    (root / "src" / "{{ pkg }}").mkdir(parents=True)
+    (root / "src" / "{{ pkg }}" / "Main.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
     render_template(root, dest, {"pkg": "single"})
     assert (dest / "single" / "Main.txt").read_text(encoding="utf-8") == "x"
@@ -83,7 +124,8 @@ def test_single_segment_group_renders_flat(tmp_path):
 def test_dest_not_empty(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
     dest.mkdir()
     (dest / "existing.txt").write_text("old", encoding="utf-8")
@@ -95,7 +137,8 @@ def test_dest_not_empty(tmp_path):
 def test_colon_rejected(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "{{ name }}.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "{{ name }}.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
     message = "Небезопасное имя 'bad:name.txt' из сегмента '{{ name }}.txt' ({{ name }}.txt)"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
@@ -108,7 +151,8 @@ def test_os_error_wrapped_cross_platform(tmp_path):
     blocker.write_text("block", encoding="utf-8")
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("x", encoding="utf-8")
     dest = blocker / "sub"
     with pytest.raises(
         TemplateRenderException, match=re.escape(f"Не удалось создать папку {dest}")
@@ -119,7 +163,8 @@ def test_os_error_wrapped_cross_platform(tmp_path):
 def test_malformed_template_syntax_wrapped(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "broken.txt").write_text("{% if x %}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "broken.txt").write_text("{% if x %}\n", encoding="utf-8")
     rel = Path("broken.txt")
     with pytest.raises(TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")):
         render_template(root, tmp_path / "dest", {})
@@ -128,7 +173,8 @@ def test_malformed_template_syntax_wrapped(tmp_path):
 def test_dest_inside_template_raises(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("x", encoding="utf-8")
     dest = root / "newsub"
     message = f"Целевая папка '{dest}' находится внутри папки шаблона '{root}'"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
@@ -163,8 +209,9 @@ class _FailsOnSecondRender:
 def test_failed_render_leaves_no_partial_dest_and_retry_succeeds(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
-    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src" / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
     dest = tmp_path / "dest"
 
     with pytest.raises(TemplateRenderException):
@@ -181,8 +228,9 @@ def test_failed_render_leaves_no_partial_dest_and_retry_succeeds(tmp_path):
 def test_failed_render_keeps_existing_empty_dest_and_retry_succeeds(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
-    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src" / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
     dest = tmp_path / "dest"
     dest.mkdir()
 
@@ -201,8 +249,9 @@ def test_failed_render_keeps_existing_empty_dest_and_retry_succeeds(tmp_path):
 def test_failed_render_removes_newly_created_ancestor_dirs(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
-    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src" / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
     dest = tmp_path / "projects" / "nested" / "dest"
 
     with pytest.raises(TemplateRenderException):
@@ -214,8 +263,9 @@ def test_failed_render_removes_newly_created_ancestor_dirs(tmp_path):
 def test_failed_render_keeps_preexisting_ancestor_but_removes_created(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
-    (root / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "a.txt").write_text("{{ value }}\n", encoding="utf-8")
+    (root / "src" / "b.txt").write_text("{{ value }}\n", encoding="utf-8")
     projects = tmp_path / "projects"
     projects.mkdir()
     dest = projects / "nested" / "dest"
@@ -233,7 +283,8 @@ def test_failed_render_keeps_preexisting_ancestor_but_removes_created(tmp_path):
 def test_empty_parts_rejected(tmp_path, value):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "{{ pkg }}").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "{{ pkg }}").write_text("x", encoding="utf-8")
     message = f"Небезопасное имя '{value}' из сегмента " + "'{{ pkg }}' ({{ pkg }})"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, tmp_path / "dest", {"pkg": value})
@@ -242,7 +293,8 @@ def test_empty_parts_rejected(tmp_path, value):
 def test_empty_render_rejected(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "{{ name }}").write_text("x", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "{{ name }}").write_text("x", encoding="utf-8")
     message = "Небезопасное имя '' из сегмента '{{ name }}' ({{ name }})"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, tmp_path / "dest", {"name": ""})
@@ -250,8 +302,8 @@ def test_empty_render_rejected(tmp_path):
 
 def test_render_parity_after_sandbox(tmp_path):
     root = tmp_path / "template"
-    (root / "{{ package }}").mkdir(parents=True)
-    (root / "{{ package }}" / "readme.txt").write_text(
+    (root / "src" / "{{ package }}").mkdir(parents=True)
+    (root / "src" / "{{ package }}" / "readme.txt").write_text(
         "Hello {{ name | upper }}\n", encoding="utf-8"
     )
     dest = tmp_path / "dest"
@@ -263,7 +315,8 @@ def test_render_parity_after_sandbox(tmp_path):
 def test_sandbox_blocks_dangerous_expr(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "unsafe.txt").write_text("{{ ''.__class__ }}", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "unsafe.txt").write_text("{{ ''.__class__ }}", encoding="utf-8")
     rel = Path("unsafe.txt")
     with pytest.raises(
         TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
@@ -274,7 +327,8 @@ def test_sandbox_blocks_dangerous_expr(tmp_path):
 def test_safe_filters_available_in_render(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "name.txt").write_text("{{ name | slugify }}\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "name.txt").write_text("{{ name | slugify }}\n", encoding="utf-8")
     dest = tmp_path / "dest"
     render_template(root, dest, {"name": "My.App v2!"})
     assert (dest / "name.txt").read_text(encoding="utf-8") == "my-app-v2\n"
@@ -283,7 +337,8 @@ def test_safe_filters_available_in_render(tmp_path):
 def test_invalid_regex_in_template_wrapped(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "bad.txt").write_text("{{ name | regex_replace('(', 'x') }}", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "bad.txt").write_text("{{ name | regex_replace('(', 'x') }}", encoding="utf-8")
     rel = Path("bad.txt")
     with pytest.raises(
         TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
@@ -294,7 +349,8 @@ def test_invalid_regex_in_template_wrapped(tmp_path):
 def test_wrong_arity_filter_wrapped(tmp_path):
     root = tmp_path / "template"
     root.mkdir()
-    (root / "bad.txt").write_text("{{ name | regex_replace('a') }}", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "bad.txt").write_text("{{ name | regex_replace('a') }}", encoding="utf-8")
     rel = Path("bad.txt")
     with pytest.raises(
         TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")

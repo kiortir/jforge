@@ -1,7 +1,8 @@
 import builtins
 
-import httpx
 import pytest
+
+httpx = pytest.importorskip("httpx")
 
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.template import (

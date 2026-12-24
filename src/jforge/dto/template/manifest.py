@@ -45,6 +45,11 @@ class TemplateVariable(BaseModel):
                 raise ValueError(
                     "Переменная с kind=choice: значение default должно быть одним из options"
                 )
+        if self.kind == "confirm":
+            if self.default is not None and self.default not in ("true", "false"):
+                raise ValueError(
+                    "Переменная с kind=confirm: значение default должно быть 'true' или 'false'"
+                )
         return self
 
     def _check_no_conflicting_fields(

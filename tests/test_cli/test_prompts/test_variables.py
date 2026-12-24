@@ -241,6 +241,22 @@ def test_int_prompt_parses_answer(monkeypatch):
     assert values == {"port": "42"}
 
 
+def test_int_prompt_invalid_raises(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(True))
+
+    def fake_text(message, **kwargs):
+        class _Question:
+            def ask(self):
+                return "abc"
+
+        return _Question()
+
+    monkeypatch.setattr(questionary, "text", fake_text)
+    with pytest.raises(InvalidPresetValueException) as exc_info:
+        ask_variables([TemplateVariable(name="port", kind="int")], {})
+    assert str(exc_info.value).startswith("Некорректное значение --set port=...")
+
+
 def test_int_preset_parses(monkeypatch):
     monkeypatch.setattr(
         questionary, "text", lambda *a, **k: pytest.fail("prompt должен быть пропущен")

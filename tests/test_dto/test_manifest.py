@@ -155,6 +155,37 @@ def test_choice_requires_options_and_default_in_options():
     assert manifest.variables[0].options == ["postgres", "mysql"]
 
 
+def test_confirm_default_must_be_true_or_false():
+    for bad_default in ("True", "yes", "1"):
+        with pytest.raises(ValidationError) as exc_info:
+            TemplateManifest.model_validate(
+                {
+                    "meta": {"name": "t"},
+                    "variables": [
+                        {
+                            "name": "cache",
+                            "kind": "confirm",
+                            "prompt": "Кэш?",
+                            "default": bad_default,
+                        }
+                    ],
+                }
+            )
+        assert "default" in exc_info.value.errors()[0]["msg"]
+
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "variables": [
+                {"name": "cache", "kind": "confirm", "prompt": "Кэш?", "default": "true"},
+                {"name": "verbose", "kind": "confirm", "prompt": "Лог?", "default": "false"},
+            ],
+        }
+    )
+    assert manifest.variables[0].default == "true"
+    assert manifest.variables[1].default == "false"
+
+
 def test_duplicate_names_still_rejected():
     with pytest.raises(ValidationError) as exc_info:
         TemplateManifest.model_validate(

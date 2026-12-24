@@ -40,8 +40,9 @@ def resolve_maven(
     preset: its value is kept and no fetch is performed.
 
     :raises MavenExtraMissingException: if the httpx package is not installed.
-    :raises MavenResolutionException: if the metadata cannot be fetched or
-        parsed, or does not yield a version for the declared channel.
+    :raises MavenResolutionException: if the declared channel is unsupported,
+        or the metadata cannot be fetched or parsed, or does not yield a
+        version for the declared channel.
     """
     resolved = dict(values)
     pending = [
@@ -51,11 +52,13 @@ def resolve_maven(
         return resolved
 
     httpx_module = _load_httpx()
-    for spec in pending:
-        group, artifact_id = _split_coordinate(spec)
-        url = _metadata_url(spec.repo, group, artifact_id)
-        root = _fetch_metadata(httpx_module, spec.name, url, transport)
-        resolved[spec.name] = _version_for_channel(spec, root)
+    with httpx_module.Client(timeout=_TIMEOUT_SECONDS, transport=transport) as client:
+        for spec in pending:
+            _check_channel(spec)
+            group, artifact_id = _split_coordinate(spec)
+            url = _metadata_url(spec.repo, group, artifact_id)
+            root = _fetch_metadata(httpx_module, client, spec.name, url)
+            resolved[spec.name] = _version_for_channel(spec, root)
     return resolved
 
 
@@ -73,12 +76,27 @@ def _load_httpx() -> types.ModuleType:
     return httpx
 
 
+def _check_channel(spec: TemplateVariable) -> None:
+    """Reject unsupported or missing channels before any network activity.
+
+    :raises MavenResolutionException: if the channel is 'snapshot' or not set.
+    """
+    if spec.channel == "snapshot":
+        raise MavenResolutionException("Канал 'snapshot' пока не поддерживается")
+    if spec.channel not in _CHANNEL_TAGS:
+        raise MavenResolutionException(
+            f"Для переменной '{spec.name}' с type=maven не указан channel"
+        )
+
+
 def _split_coordinate(spec: TemplateVariable) -> tuple[str, str]:
     """Split a ``groupId:artifactId`` coordinate into its two parts.
 
-    :raises MavenResolutionException: if the coordinate is missing or malformed.
+    The manifest validator guarantees ``artifact`` is set for maven variables.
+
+    :raises MavenResolutionException: if the coordinate is malformed.
     """
-    parts = (spec.artifact or "").split(":")
+    parts = spec.artifact.split(":")
     if len(parts) != 2 or not all(parts):
         raise MavenResolutionException(
             f"Некорректный artifact у переменной '{spec.name}': "
@@ -94,9 +112,9 @@ def _metadata_url(repo: str, group: str, artifact_id: str) -> str:
 
 def _fetch_metadata(
     httpx_module: types.ModuleType,
+    client: "httpx.Client",
     name: str,
     url: str,
-    transport: "httpx.BaseTransport | None",
 ) -> ET.Element:
     """GET the metadata document and parse it.
 
@@ -104,11 +122,10 @@ def _fetch_metadata(
         or XML that cannot be parsed.
     """
     try:
-        with httpx_module.Client(timeout=_TIMEOUT_SECONDS, transport=transport) as client:
-            logger.info("Получение maven-metadata.xml: {}", url)
-            response = client.get(url)
-            response.raise_for_status()
-            return ET.fromstring(response.text)
+        logger.info("Получение maven-metadata.xml: {}", url)
+        response = client.get(url)
+        response.raise_for_status()
+        return ET.fromstring(response.text)
     except httpx_module.HTTPError as exc:
         raise MavenResolutionException(
             f"Не удалось загрузить maven-metadata.xml для переменной '{name}' "
@@ -122,18 +139,15 @@ def _fetch_metadata(
 
 
 def _version_for_channel(spec: TemplateVariable, root: ET.Element) -> str:
-    """Extract the version for the declared channel from parsed metadata.
+    """Extract the declared channel's version from parsed metadata.
 
-    :raises MavenResolutionException: if the channel is unsupported, not set,
-        or the metadata does not contain the channel's version.
+    The channel is validated by ``_check_channel`` before the fetch, so only
+    ``release`` and ``latest`` reach this point.
+
+    :raises MavenResolutionException: if the metadata does not contain the
+        channel's version.
     """
-    if spec.channel == "snapshot":
-        raise MavenResolutionException("Канал 'snapshot' пока не поддерживается")
-    tag = _CHANNEL_TAGS.get(spec.channel or "")
-    if tag is None:
-        raise MavenResolutionException(
-            f"Для переменной '{spec.name}' с type=maven не указан channel"
-        )
+    tag = _CHANNEL_TAGS[spec.channel]
     version = root.findtext(f"versioning/{tag}")
     if not version:
         raise MavenResolutionException(

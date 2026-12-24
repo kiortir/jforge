@@ -81,6 +81,7 @@ def test_snapshot_unsupported():
         MavenResolutionException, match="Канал 'snapshot' пока не поддерживается"
     ):
         resolve_maven([spec], {}, transport=_mock_transport(calls, METADATA_XML))
+    assert calls == []
 
 
 def test_http_error_raises():

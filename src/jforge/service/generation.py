@@ -78,5 +78,5 @@ class GenerationService:
         if dest_resolved == source or source in dest_resolved.parents:
             raise DestinationInsideTemplateSourceException(dest, meta.path)
 
-    def generate(self, template_path: Path, values: dict[str, str], dest: Path) -> Path:
+    def generate(self, template_path: Path, values: TemplateValues, dest: Path) -> Path:
         return render_template(template_path, dest, values)

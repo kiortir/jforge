@@ -184,12 +184,6 @@ def create(
             except PluginExecutionException as exc:
                 typer.echo(f"Проект создан, но пост-хук упал: {exc}")
                 raise typer.Exit(1)
-            except _DOMAIN_EXCEPTIONS as exc:
-                typer.echo(str(exc))
-                raise typer.Exit(1)
-            except KeyboardInterrupt:
-                typer.echo("Отменено")
-                raise typer.Exit(1)
     except _DOMAIN_EXCEPTIONS as exc:
         typer.echo(str(exc))
         raise typer.Exit(1)

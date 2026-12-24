@@ -440,6 +440,9 @@ def test_plugin_exception_is_echoed_and_exits_1(
     )
     assert result.exit_code == 1
     assert str(exc) in result.output
+
+
+def test_create_without_template_and_no_registered(config_dir, tmp_path):
     result = CliRunner().invoke(app, ["create"])
     assert result.exit_code == 1
     assert "jforge repo add" in result.output

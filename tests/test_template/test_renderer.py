@@ -289,3 +289,14 @@ def test_invalid_regex_in_template_wrapped(tmp_path):
         TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
     ):
         render_template(root, tmp_path / "dest", {"name": "abc"})
+
+
+def test_wrong_arity_filter_wrapped(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "bad.txt").write_text("{{ name | regex_replace('a') }}", encoding="utf-8")
+    rel = Path("bad.txt")
+    with pytest.raises(
+        TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
+    ):
+        render_template(root, tmp_path / "dest", {"name": "abc"})

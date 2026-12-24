@@ -4,11 +4,11 @@ import tempfile
 from pathlib import Path
 
 from jinja2 import StrictUndefined
-from jinja2.exceptions import SecurityError, TemplateSyntaxError, UndefinedError
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
 from jforge.template.filters import SAFE_FILTERS
+from jforge.template.render_errors import RENDER_ERRORS, exc_message
 
 _MANIFEST_NAMES = frozenset(("manifest.yml", "manifest.yaml", "manifest.json"))
 
@@ -99,20 +99,11 @@ def _move_into_place(staging: Path, dest: Path) -> None:
         ) from exc
 
 
-def _exc_message(exc: Exception) -> str:
-    """Extract a human-readable message from jinja2 or domain exceptions.
-
-    Jinja2 exceptions expose ``.message``; domain exceptions fall back to ``str()``.
-    """
-    message = getattr(exc, "message", None)
-    return str(exc) if message is None else str(message)
-
-
 def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> list[str]:
     try:
         rendered = _ENV.from_string(segment).render(**values)
-    except (UndefinedError, TemplateSyntaxError, SecurityError, TemplateRenderException) as exc:
-        raise TemplateRenderException(f"Ошибка рендеринга {rel}: {_exc_message(exc)}") from exc
+    except RENDER_ERRORS as exc:
+        raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc_message(exc)}") from exc
     if not rendered or ".." in rendered or ":" in rendered:
         raise TemplateRenderException(
             f"Небезопасное имя '{rendered}' из сегмента '{segment}' ({rel})"
@@ -134,8 +125,8 @@ def _render_file(
         payload = rendered.encode("utf-8")
     except UnicodeDecodeError:
         payload = content
-    except (UndefinedError, TemplateSyntaxError, SecurityError, TemplateRenderException) as exc:
-        raise TemplateRenderException(f"Ошибка рендеринга {rel}: {_exc_message(exc)}") from exc
+    except RENDER_ERRORS as exc:
+        raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc_message(exc)}") from exc
 
     try:
         _mkdir(target.parent, display.parent)

@@ -46,3 +46,12 @@ def test_computed_render_error_raises():
     ]
     with pytest.raises(ComputedRenderException, match="Ошибка вычисления 'broken'"):
         resolve_computed(specs, {"group_id": "a.b"})
+
+
+def test_computed_filter_wrong_arity_raises():
+    specs = [
+        TemplateVariable(name="artifact_id"),
+        TemplateVariable(name="cleaned", computed="{{ artifact_id | regex_replace('a') }}"),
+    ]
+    with pytest.raises(ComputedRenderException, match="Ошибка вычисления 'cleaned'"):
+        resolve_computed(specs, {"artifact_id": "abc"})

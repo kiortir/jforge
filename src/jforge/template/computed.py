@@ -10,12 +10,12 @@ import re
 from collections.abc import Sequence
 
 from jinja2 import StrictUndefined
-from jinja2.exceptions import SecurityError, TemplateSyntaxError, UndefinedError
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from jforge.dto.template.manifest import TemplateVariable
-from jforge.exceptions.template import ComputedCycleException, ComputedRenderException, TemplateRenderException
+from jforge.exceptions.template import ComputedCycleException, ComputedRenderException
 from jforge.template.filters import SAFE_FILTERS
+from jforge.template.render_errors import RENDER_ERRORS, exc_message
 
 __all__ = ["resolve_computed"]
 
@@ -83,19 +83,10 @@ def _topological_order(dependencies: dict[str, set[str]]) -> list[str]:
     return order
 
 
-def _exc_message(exc: Exception) -> str:
-    """Extract a human-readable message from jinja2 or domain exceptions.
-
-    Jinja2 exceptions expose ``.message``; domain exceptions fall back to ``str()``.
-    """
-    message = getattr(exc, "message", None)
-    return str(exc) if message is None else str(message)
-
-
 def _render_expression(spec: TemplateVariable, values: dict[str, str]) -> str:
     try:
         return _ENV.from_string(spec.computed).render(**values)
-    except (UndefinedError, TemplateSyntaxError, SecurityError, TemplateRenderException) as exc:
+    except RENDER_ERRORS as exc:
         raise ComputedRenderException(
-            f"Ошибка вычисления '{spec.name}': {_exc_message(exc)}"
+            f"Ошибка вычисления '{spec.name}': {exc_message(exc)}"
         ) from exc

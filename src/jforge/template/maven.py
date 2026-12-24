@@ -118,15 +118,19 @@ def _fetch_metadata(
 ) -> ET.Element:
     """GET the metadata document and parse it.
 
-    :raises MavenResolutionException: on network errors, non-200 responses,
-        or XML that cannot be parsed.
+    :raises MavenResolutionException: on URL construction errors, network
+        errors, non-200 responses, or XML that cannot be parsed.
     """
     try:
         logger.info("Получение maven-metadata.xml: {}", url)
         response = client.get(url)
         response.raise_for_status()
         return ET.fromstring(response.text)
-    except httpx_module.HTTPError as exc:
+    except (
+        httpx_module.HTTPError,
+        httpx_module.InvalidURL,
+        ValueError,
+    ) as exc:
         raise MavenResolutionException(
             f"Не удалось загрузить maven-metadata.xml для переменной '{name}' "
             f"с {url}: {exc}"

@@ -15,7 +15,12 @@ from jforge.template.filters import SAFE_FILTERS
 from jforge.template.render_errors import RENDER_ERRORS, exc_message
 from jforge.template.types import TemplateValues
 
-_ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
+_ENV = ImmutableSandboxedEnvironment(
+    undefined=StrictUndefined,
+    keep_trailing_newline=True,
+    trim_blocks=True,
+    lstrip_blocks=True,
+)
 _ENV.filters.update(SAFE_FILTERS)
 
 

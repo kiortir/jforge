@@ -47,6 +47,22 @@ def test_content_outside_src_not_copied(tmp_path):
     assert not (dest / "plugins").exists()
 
 
+def test_block_tags_leave_no_blank_lines(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "app.txt").write_text(
+        "a\n{% if flag %}\nvalue={{ flag }}\n{% endif %}\nb\n", encoding="utf-8"
+    )
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"flag": True})
+    assert (dest / "app.txt").read_text(encoding="utf-8") == "a\nvalue=True\nb\n"
+    dest_false = tmp_path / "dest_false"
+    render_template(root, dest_false, {"flag": False})
+    assert (dest_false / "app.txt").read_text(encoding="utf-8") == "a\nb\n"
+
+
 @pytest.fixture
 def template(tmp_path):
     root = tmp_path / "template"

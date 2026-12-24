@@ -3,14 +3,15 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from jinja2 import Environment, StrictUndefined
-from jinja2.exceptions import TemplateSyntaxError, UndefinedError
+from jinja2 import StrictUndefined
+from jinja2.exceptions import SecurityError, TemplateSyntaxError, UndefinedError
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
 
 _MANIFEST_NAMES = frozenset(("manifest.yml", "manifest.yaml", "manifest.json"))
 
-_ENV = Environment(undefined=StrictUndefined, keep_trailing_newline=True)
+_ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
 
 
 def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> Path:
@@ -99,7 +100,7 @@ def _move_into_place(staging: Path, dest: Path) -> None:
 def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> list[str]:
     try:
         rendered = _ENV.from_string(segment).render(**values)
-    except (UndefinedError, TemplateSyntaxError) as exc:
+    except (UndefinedError, TemplateSyntaxError, SecurityError) as exc:
         raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc.message}") from exc
     if not rendered or ".." in rendered or ":" in rendered:
         raise TemplateRenderException(
@@ -122,7 +123,7 @@ def _render_file(
         payload = rendered.encode("utf-8")
     except UnicodeDecodeError:
         payload = content
-    except (UndefinedError, TemplateSyntaxError) as exc:
+    except (UndefinedError, TemplateSyntaxError, SecurityError) as exc:
         raise TemplateRenderException(f"Ошибка рендеринга {rel}: {exc.message}") from exc
 
     try:

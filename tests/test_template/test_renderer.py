@@ -246,3 +246,26 @@ def test_empty_render_rejected(tmp_path):
     message = "Небезопасное имя '' из сегмента '{{ name }}' ({{ name }})"
     with pytest.raises(TemplateRenderException, match=re.escape(message)):
         render_template(root, tmp_path / "dest", {"name": ""})
+
+
+def test_render_parity_after_sandbox(tmp_path):
+    root = tmp_path / "template"
+    (root / "{{ package }}").mkdir(parents=True)
+    (root / "{{ package }}" / "readme.txt").write_text(
+        "Hello {{ name | upper }}\n", encoding="utf-8"
+    )
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"package": "core", "name": "world"})
+    assert (dest / "core").is_dir()
+    assert (dest / "core" / "readme.txt").read_text(encoding="utf-8") == "Hello WORLD\n"
+
+
+def test_sandbox_blocks_dangerous_expr(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "unsafe.txt").write_text("{{ ''.__class__ }}", encoding="utf-8")
+    rel = Path("unsafe.txt")
+    with pytest.raises(
+        TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
+    ):
+        render_template(root, tmp_path / "dest", {})

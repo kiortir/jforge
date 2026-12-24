@@ -70,4 +70,8 @@ class TrustManager:
         return removed
 
     def list_entries(self) -> list[TrustEntry]:
-        return list(self._ensure_loaded().entries)
+        # Copies the entries for the same intentional reason as `store`:
+        # returned objects must never alias the manager's live state.
+        return [
+            entry.model_copy(deep=True) for entry in self._ensure_loaded().entries
+        ]

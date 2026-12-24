@@ -92,5 +92,17 @@ def test_store_returns_copy(data_dir):
     assert manager.list_entries()[0].plugin_hash == "a" * 64
     assert not manager.is_trusted("intruder", "c" * 64)
 
+    entries = manager.list_entries()
+    entries[0].plugin_hash = "e" * 64
+    entries.append(
+        TrustEntry(identity="intruder", plugin_hash="c" * 64, created_at=datetime.now())
+    )
+
+    assert manager.list_entries() == manager.store.entries
+    assert len(manager.list_entries()) == 1
+    assert manager.list_entries()[0].plugin_hash == "a" * 64
+    assert manager.is_trusted("git|https://example.com|main", "a" * 64)
+    assert not manager.is_trusted("git|https://example.com|main", "e" * 64)
+
     fresh = TrustManager(data_dir)
     assert fresh.list_entries() == manager.list_entries()

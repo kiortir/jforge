@@ -99,6 +99,14 @@ def create(
     set_values: Annotated[
         list[str] | None, typer.Option("--set", help="KEY=VALUE")
     ] = None,
+    # Declared in Task 10; consumed by the plugin runner wiring (Task 13).
+    trust: Annotated[
+        bool | None,
+        typer.Option(
+            "--trust/--no-trust",
+            help="Одноразовое согласие на исполняемый код шаблона",
+        ),
+    ] = None,
 ) -> None:
     """
     Создать проект из шаблона

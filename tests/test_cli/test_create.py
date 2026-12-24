@@ -126,6 +126,25 @@ def test_create_unknown_set_variable(config_dir, template, tmp_path):
     assert "nope" in result.output
 
 
+@pytest.mark.parametrize("flag", ["--trust", "--no-trust"])
+def test_create_accepts_trust_flags(config_dir, template, tmp_path, flag):
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(dest),
+            flag,
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+
+
 def test_create_without_template_and_no_registered(config_dir, tmp_path):
     result = CliRunner().invoke(app, ["create"])
     assert result.exit_code == 1

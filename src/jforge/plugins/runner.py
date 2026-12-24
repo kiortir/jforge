@@ -328,7 +328,7 @@ class PluginRunner:
         self,
         spec: PluginSpec,
         plugin_path: Path,
-        payload: dict[str, str],
+        payload: dict[str, str | list[str]],
     ) -> None:
         """Run one ``after_generate`` op, mapping failures to execution errors.
 

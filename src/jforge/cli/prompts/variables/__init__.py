@@ -57,7 +57,7 @@ def ask_variables(
 
         if not sys.stdin.isatty():
             if spec.kind == "multiselect" and spec.default is not None:
-                values[spec.name] = list(spec.default)
+                values[spec.name] = _validate_multiselect_value(spec, spec.default)
                 continue
             if spec.default is not None:
                 values[spec.name] = spec.default

@@ -53,6 +53,7 @@ from jforge.plugins.runtime import PluginRuntime
 from jforge.repository.template.factory import open_repository
 from jforge.service.generation import GenerationService
 from jforge.service.repository_manager import RepositoryManager
+from jforge.template.types import TemplateValues
 
 _DOMAIN_EXCEPTIONS = (
     NoManifestException,
@@ -67,6 +68,7 @@ _DOMAIN_EXCEPTIONS = (
     ComputedRenderException,
     MavenExtraMissingException,
     MavenResolutionException,
+    WhenEvaluationException,
     NoSourceDirException,
     TemplateSourceNotFoundException,
     RepositoryCloneException,
@@ -89,8 +91,8 @@ _NO_REGISTERED_MESSAGE = (
 )
 
 
-def _parse_set_values(raw_values: list[str] | None) -> dict[str, str]:
-    preset: dict[str, str] = {}
+def _parse_set_values(raw_values: list[str] | None) -> TemplateValues:
+    preset: TemplateValues = {}
     for raw in raw_values or []:
         key, separator, value = raw.partition("=")
         if not separator or not key:

@@ -302,3 +302,14 @@ def test_multiselect_valid_default():
 def test_when_requires_type():
     with pytest.raises(ValidationError, match="Поле when допустимо только вместе с type"):
         TemplateVariable(name="v", when="'x' in required")
+
+
+def test_list_default_rejected_for_non_multiselect_kinds():
+    with pytest.raises(
+        ValidationError, match="Список default допустим только для kind=multiselect"
+    ):
+        TemplateVariable(name="s", kind="text", default=["a", "b"])
+    with pytest.raises(
+        ValidationError, match="Список default допустим только для kind=multiselect"
+    ):
+        TemplateVariable(name="s", default=["a"])

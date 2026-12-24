@@ -353,6 +353,22 @@ def test_non_tty_uses_list_default(monkeypatch):
     assert v == {"required_services": ["b"]}
 
 
+def test_non_tty_list_default_normalized(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    v = ask_variables(
+        [
+            TemplateVariable(
+                name="required_services",
+                kind="multiselect",
+                options=["a", "b"],
+                default=["b", "b"],
+            )
+        ],
+        {},
+    )
+    assert v == {"required_services": ["b"]}
+
+
 def test_non_tty_without_default_raises(monkeypatch):
     monkeypatch.setattr("sys.stdin", FakeStdin(False))
     with pytest.raises(MissingVariableValueException):

@@ -39,6 +39,12 @@ class TemplateVariable(BaseModel):
                     "Для переменной с type=maven необходимо указать artifact и repo"
                 )
             return self
+        if (
+            self.default is not None
+            and isinstance(self.default, list)
+            and self.kind != "multiselect"
+        ):
+            raise ValueError("Список default допустим только для kind=multiselect")
         if self.kind == "choice":
             if not self.options:
                 raise ValueError(

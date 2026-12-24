@@ -345,6 +345,39 @@ def test_create_maven_pinned_skips_network(config_dir, tmp_path):
     assert (dest / "build.txt").read_text(encoding="utf-8") == "spring_web=1.2.3\n"
 
 
+def _write_when_broken_template(root: Path) -> None:
+    (root / "manifest.yml").write_text(
+        "meta:\n"
+        "  name: demo\n"
+        "variables:\n"
+        "  - name: required_services\n"
+        "    kind: multiselect\n"
+        "    options: [a]\n"
+        "  - name: spring_web\n"
+        "    type: maven\n"
+        "    artifact: org.springframework:spring-web\n"
+        "    repo: https://example.invalid/m2\n"
+        "    channel: release\n"
+        "    when: \"'a' in nope\"\n",
+        encoding="utf-8",
+    )
+    (root / "src").mkdir()
+    (root / "src" / "build.txt").write_text("spring_web={{ spring_web }}\n", encoding="utf-8")
+
+
+def test_create_when_evaluation_failure_reported(config_dir, tmp_path):
+    root = tmp_path / "tpl"
+    root.mkdir()
+    _write_when_broken_template(root)
+    dest = tmp_path / "dest"
+    result = CliRunner().invoke(
+        app, ["create", str(root), str(dest), "--set", "required_services="]
+    )
+    assert result.exit_code == 1
+    assert "Ошибка вычисления условия when" in result.output
+    assert not dest.exists()
+
+
 def test_create_plugin_end_to_end(config_dir, tmp_path, monkeypatch):
     root = tmp_path / "tpl"
     root.mkdir()

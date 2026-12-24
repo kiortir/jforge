@@ -71,6 +71,61 @@ Variable values are substituted with jinja2 in **both** file contents and
 file/folder names, so a template may contain paths like
 `{{ service_name }}/README.md`.
 
+### Computed, maven and choice variables
+
+```yaml
+variables:
+  - name: group_id
+    prompt: "GroupId"
+  - name: group_path            # derived from other variables, never asked
+    computed: "{{ group_id | replace('.', '/') | lower }}"
+  - name: spring_web            # version fetched from a maven repository
+    type: maven
+    artifact: org.springframework.boot:spring-boot-starter-web
+    repo: https://repo1.maven.org/maven2
+    channel: release            # release | latest | snapshot (snapshot unsupported)
+  - name: license               # interactive choice
+    kind: choice
+    options: [MIT, Apache-2.0]
+    default: MIT
+```
+
+- `computed` - a jinja2 expression derived from already-collected values.
+  Computed variables resolve in dependency order after collection and are
+  never asked interactively (`--set` for one is an error). A computed
+  expression must not reference `type: maven` names - maven variables resolve
+  after computed ones.
+- `type: maven` - fetches the artifact version from the declared `repo`'s
+  `maven-metadata.xml` per `channel`. Requires the optional `maven` extra
+  (`jforge[maven]`); a `--set` value pins the version and skips the fetch.
+- `kind` - prompt style: `text` (default), `choice` (must list `options`),
+  `confirm`, `int`, `float`, `password`. `--set` presets and typed-in values
+  are validated against the kind; `password` values are never passed to
+  plugins.
+
+### Template plugins
+
+A template can ship executable plugin files - the only way author code runs
+in jforge:
+
+```yaml
+plugins:
+  - path: _jforge/ext.py
+    entrypoints: [compute, before_render, after_generate]
+```
+
+Plugins are stdlib-only Python. They run in a sandboxed WASI guest that can
+write only to a scratch directory - there is no network access in v1, and the
+generated project itself is out of reach. Before anything executes, jforge
+asks for explicit consent (Да (запомнить) / Да (один раз) / Нет); a remembered
+consent is stored per repository identity plus the plugin files' content
+hash, so any change to the code asks again. `jforge create --trust` approves
+a single run non-interactively without storing anything, `--no-trust` aborts
+plugin templates outright, and `jforge trust list` / `jforge trust revoke
+<identity>` inspect and drop remembered decisions. The security model, its
+honest limits and the plugin author contract are documented in
+[docs/architecture/plugins.md](docs/architecture/plugins.md).
+
 ## Creating a project
 
 ```bash

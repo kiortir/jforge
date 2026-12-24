@@ -167,7 +167,12 @@ Payload semantics:
   can look at the path but cannot touch the generated project.
 - An `after_generate` failure is reported as an error with a non-zero exit
   ("Проект создан, но пост-хук упал"); the generated project stays in
-  place and is never rolled back.
+  place and is never rolled back. This includes the declared-but-unavailable
+  `network` capability: on the post seam
+  `PluginNetworkUnavailableException` is remapped into
+  `PluginExecutionException` (original text preserved), so the same
+  post-failure contract holds. Pre-render, the network error surfaces
+  unchanged - no project exists yet at that point.
 
 Authors implement no transport: the staged guest worker reads one JSON
 request from stdin and writes one JSON response line to stdout (protocol
@@ -203,7 +208,8 @@ One class per file, re-exported from `__init__.py`:
 - `PluginProtocolException` - malformed or missing worker response, or a
   result that is not a map of strings.
 - `PluginNetworkUnavailableException` - a run requested `network` (always,
-  in v1).
+  in v1). Pre-render it surfaces unchanged; on the post seam it is
+  remapped into `PluginExecutionException`.
 - `UntrustedPluginException` - the pinned trust resolution failed closed.
 
 All user-facing messages are in Russian.

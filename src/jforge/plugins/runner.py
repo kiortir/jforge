@@ -328,15 +328,19 @@ class PluginRunner:
 
         The project is already generated, so every post-hook failure is
         surfaced as :class:`PluginExecutionException` for the cli layer
-        to report; nothing is deleted or rolled back here.
+        to report - including a declared-but-unavailable network
+        capability, which pre-render passes through unchanged. Nothing is
+        deleted or rolled back here.
         """
         try:
             response = self._execute(spec, plugin_path, _POST_RENDER_OP, payload)
-        except PluginNetworkUnavailableException:
-            raise
         except PluginProtocolException as exc:
             raise PluginExecutionException(
                 f"Плагин after_generate вернул некорректный ответ: {exc}"
+            ) from exc
+        except PluginNetworkUnavailableException as exc:
+            raise PluginExecutionException(
+                f"Плагин after_generate запросил недоступную сеть: {exc}"
             ) from exc
         if not response.ok:
             raise PluginExecutionException(

@@ -534,16 +534,20 @@ def test_post_render_protocol_failure_raises_execution(tmp_path: Path):
     assert "Плагин не вернул ответ воркера" in str(exc_info.value)
 
 
-def test_post_render_network_unavailable_flows_through(tmp_path: Path):
+def test_post_render_network_unavailable_raises_execution(tmp_path: Path):
     tpl = _make_template(
         tmp_path, _NETWORK_POST_MANIFEST, {"plugins/post.py": _OK_POST_PLUGIN}
     )
     runner = _make_runner(tmp_path, FakeRuntime(), ConsentStub("once"))
 
-    # The declared-but-unavailable network capability surfaces unchanged
-    # on the post-hook seam too.
-    with pytest.raises(PluginNetworkUnavailableException):
+    # The declared-but-unavailable network capability still honors the
+    # post-failure contract at this seam: it surfaces as an execution
+    # failure carrying the original network text, so the cli layer reports
+    # that the project was created but the post-hook failed.
+    with pytest.raises(PluginExecutionException) as exc_info:
         _post(runner, tpl, {"app_name": "x"}, tmp_path / "dest")
+
+    assert "Сетевые операции в плагинах недоступны" in str(exc_info.value)
 
 
 def test_consent_asked_once_across_pre_and_post(tmp_path: Path):

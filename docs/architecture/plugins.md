@@ -36,6 +36,12 @@ plugin with `ast.parse` and rejects:
 Violations are collected and reported together - one `"{file}:{line}:
 запрещено в плагине: ..."` line each - as `PluginLintException`.
 
+Import-form asymmetry, by design: dotted `import a.b.c` forms are checked
+by their full name or their top-level segment, while `from a.b import name`
+forms resolve to the module `a.b` and must match the allowlist themselves -
+so `import xml.etree.ElementTree` passes while
+`from xml.etree import ElementTree` does not.
+
 This layer catches accidents and the obvious escape attempts before consent
 is ever asked. AST filters cannot see runtime behavior and are bypassable
 through the object graph, so lint must never be presented as the reason a
@@ -82,7 +88,13 @@ it is not a guarantee of total safety. Residual risks remain:
 - bugs in the wasmtime engine itself;
 - side channels;
 - resource exhaustion inside the guest - mitigated by the per-operation
-  timeout, not by CPU/memory quotas in v1.
+  timeout, not by CPU/memory quotas in v1;
+- **per-operation startup cost** - every plugin operation compiles and
+  starts a fresh `python.wasm` guest; v1 has no module cache or AOT cache,
+  so a multi-second latency per operation is plausible;
+- **a timed-out guest is abandoned, not killed** - its daemon thread stays
+  alive until the blocked WASI syscall returns; the error's
+  "был прерван" wording is the user-facing approximation of that moment.
 
 The stack is layered precisely so no single layer has to be perfect: lint
 catches accidents, WASI constrains what running code can touch, and consent

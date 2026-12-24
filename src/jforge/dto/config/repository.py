@@ -14,6 +14,10 @@ class TemplateRepositoryMeta(BaseModel):
     @property
     def identity(self) -> tuple: ...
 
+    @property
+    def identity_string(self) -> str:
+        return "|".join(str(part) for part in self.identity)
+
 
 # --- runtime credentials (in-memory; carry the secret) ---
 

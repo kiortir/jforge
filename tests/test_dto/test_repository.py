@@ -5,6 +5,7 @@ from jforge.dto.config.repository import (
     GitCredentials,
     GitCredentialsAdapter,
     GitRepositoryMeta,
+    LocalRepositoryMeta,
     SshCredentials,
     TokenAuthRef,
     TokenCredentials,
@@ -81,3 +82,13 @@ class TestGitRepositoryMeta:
 def test_git_branch_defaults_to_none():
     meta = GitRepositoryMeta(url="https://example.com/repo.git")
     assert meta.branch is None
+
+
+class TestIdentityString:
+    def test_identity_string_local(self):
+        meta = LocalRepositoryMeta(path=Path("/tpl"))
+        assert meta.identity_string == f"local|{Path('/tpl').resolve()}"
+
+    def test_identity_string_git(self):
+        meta = GitRepositoryMeta(url="https://example.com/repo.git", branch="main")
+        assert meta.identity_string == "git|https://example.com/repo.git|main"

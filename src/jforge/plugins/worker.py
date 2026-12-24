@@ -19,9 +19,10 @@ Contract:
   ``{"ok": true, "result": {...}}`` or ``{"ok": false, "error": "..."}``.
   Tracebacks go to stderr only.
 - Exit code is 0 for a successfully executed operation and for plugin
-  file/runtime failures (they still answer ``{"ok": false, ...}``);
-  protocol failures (bad argv, bad stdin JSON, unknown op, wrong protocol
-  version, missing/uncallable entrypoint, wrong arity) exit non-zero.
+  file/runtime failures, including a plugin calling ``sys.exit()``
+  (they still answer ``{"ok": false, ...}``); protocol failures (bad
+  argv, bad stdin JSON, unknown op, wrong protocol version,
+  missing/uncallable entrypoint, wrong arity) exit non-zero.
 """
 
 import importlib.util
@@ -34,11 +35,9 @@ from typing import NoReturn
 
 PROTOCOL_VERSION = 1
 
-_OPS: dict[str, int] = {
-    "compute": 2,
-    "before_render": 2,
-    "after_generate": 3,
-}
+_ALLOWED_OPS: frozenset[str] = frozenset(
+    {"compute", "before_render", "after_generate"}
+)
 
 _MODULE_NAME = "jforge_guest_plugin"
 
@@ -94,11 +93,11 @@ def _validate_request(request: dict) -> tuple[str, dict[str, str]]:
             protocol_failure=True,
         )
     op = request.get("op")
-    if op not in _OPS:
+    if op not in _ALLOWED_OPS:
         _fail(f"Неизвестная операция плагина: {op!r}", protocol_failure=True)
     name = request.get("name")
     if not isinstance(name, str) or not name:
-        _fail("В запросе отсутствует имя плагина (name)", protocol_failure=True)
+        _fail("Поле name должно быть непустой строкой", protocol_failure=True)
     payload = request.get("payload")
     if not _is_string_map(payload):
         _fail("Поле payload должно быть словарём строк", protocol_failure=True)
@@ -119,6 +118,11 @@ def _load_entrypoint(plugin_path: Path, op: str):
     module = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(module)
+    except SystemExit as error:
+        _fail(
+            f"Плагин прервал импорт через sys.exit(): код {error.code}",
+            protocol_failure=False,
+        )
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
         _fail(f"Ошибка импорта плагина: {error}", protocol_failure=False)
@@ -165,6 +169,11 @@ def _run_op(op: str, entrypoint, payload: dict[str, str], scratch_dir: Path) -> 
     _check_arity(entrypoint, op, args)
     try:
         result = entrypoint(*args)
+    except SystemExit as error:
+        _fail(
+            f"Плагин прервал выполнение через sys.exit() ({op}): код {error.code}",
+            protocol_failure=False,
+        )
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
         _fail(f"Ошибка выполнения плагина ({op}): {error}", protocol_failure=False)

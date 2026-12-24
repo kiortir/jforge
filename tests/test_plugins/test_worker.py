@@ -95,6 +95,52 @@ def test_worker_missing_entrypoint_ok_false(tmp_path):
     assert "before_render" in response["error"]
 
 
+def test_plugin_system_exit_reports_ok_false(tmp_path):
+    process = _run_worker(
+        tmp_path,
+        "\n".join(
+            [
+                "import sys",
+                "",
+                "",
+                "def compute(values, scratch):",
+                "    sys.exit(3)",
+            ]
+        ),
+        {
+            "protocol_version": 1,
+            "op": "compute",
+            "name": "vars",
+            "payload": {"greeting": "hello"},
+        },
+    )
+
+    assert process.returncode == 0
+    response = _parse_response(process)
+    assert response["ok"] is False
+    assert "sys.exit" in response["error"]
+    assert "3" in response["error"]
+
+
+def test_plugin_import_system_exit_reports_ok_false(tmp_path):
+    process = _run_worker(
+        tmp_path,
+        "import sys\n\nsys.exit(2)\n\n\ndef compute(values, scratch):\n    return {}\n",
+        {
+            "protocol_version": 1,
+            "op": "compute",
+            "name": "vars",
+            "payload": {"a": "1"},
+        },
+    )
+
+    assert process.returncode == 0
+    response = _parse_response(process)
+    assert response["ok"] is False
+    assert "sys.exit" in response["error"]
+    assert "2" in response["error"]
+
+
 def test_worker_wrong_arity_reports_ok_false(tmp_path):
     process = _run_worker(
         tmp_path,

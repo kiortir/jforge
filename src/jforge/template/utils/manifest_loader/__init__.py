@@ -1,4 +1,5 @@
 import json
+import typing
 from pathlib import Path
 
 import yaml
@@ -7,8 +8,7 @@ from .exceptions import NoParserFound, ParsingException
 
 
 class ManifestLoader:
-
-    _PARSERS = {
+    _PARSERS: typing.ClassVar[dict[str, typing.Callable]] = {
         ".json": json.loads,
         ".yaml": yaml.safe_load,
         ".yml": yaml.safe_load,

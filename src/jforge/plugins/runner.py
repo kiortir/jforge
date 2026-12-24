@@ -30,9 +30,7 @@ from jforge.plugins.hash import hash_plugin_files
 from jforge.plugins.lint import lint_plugin
 from jforge.plugins.protocol import PROTOCOL_VERSION, OpRequest, OpResponse
 from jforge.plugins.runtime import PluginRuntime
-from jforge.template.template import ProjectTemplate
-
-_MANIFEST_EXTENSIONS = (".yml", ".yaml", ".json")
+from jforge.template.template import MANIFEST_NAMES, ProjectTemplate
 
 _PRE_RENDER_OPS: tuple[str, ...] = ("compute", "before_render")
 
@@ -43,6 +41,10 @@ _PASSWORD_KIND = "password"
 _FAIL_CLOSED_MESSAGE = (
     "Шаблон содержит исполняемый код, но доверие не выдано: "
     "запустите в терминале или передайте --trust"
+)
+
+_NO_TRUST_MESSAGE = (
+    "Получен флаг --no-trust: шаблон содержит исполняемый код, выполнение отменено"
 )
 
 _CONSENT_DENIED_MESSAGE = (
@@ -65,8 +67,8 @@ def _find_manifest_path(tpl_path: Path) -> Path | None:
     plugins: the runner degenerates to a no-op without touching the
     trust store or the runtime.
     """
-    for extension in _MANIFEST_EXTENSIONS:
-        candidate = tpl_path / f"manifest{extension}"
+    for name in MANIFEST_NAMES:
+        candidate = tpl_path / name
         if candidate.is_file():
             return candidate
     return None
@@ -196,6 +198,9 @@ class PluginRunner:
             if _POST_RENDER_OP not in spec.entrypoints:
                 continue
             payload = _public_payload(specs, values)
+            # "dest" is a reserved payload key: the worker reads the
+            # generated project's destination from it, shadowing any user
+            # variable named "dest" by contract.
             payload["dest"] = str(dest)
             self._execute_post(spec, plugin_path, payload)
 
@@ -255,9 +260,14 @@ class PluginRunner:
     ) -> None:
         """Grant or refuse execution, in the pinned resolution order.
 
-        Stored trust first (silent), then the interactive consent prompt,
-        then the one-shot ``--trust`` flag, otherwise fail closed.
+        An explicit ``--no-trust`` aborts first, then stored trust
+        (silent), then the interactive consent prompt, then the one-shot
+        ``--trust`` flag, otherwise fail closed.
         """
+        if trust_flag is False:
+            # Spec §6: --no-trust aborts whenever plugins are present;
+            # neither stored trust nor a prompt may override it.
+            raise UntrustedPluginException(_NO_TRUST_MESSAGE)
         key = (identity, plugin_hash)
         if key in self._granted:
             return

@@ -15,6 +15,11 @@ from jforge.exceptions.manifest import (
 from .utils.manifest_loader import ManifestLoader
 from .utils.manifest_loader.exceptions import NoParserFound, ParsingException
 
+# The only manifest file names the template format recognizes. Renderer
+# and the plugin runner share this constant so the convention cannot
+# drift between them.
+MANIFEST_NAMES: tuple[str, ...] = ("manifest.yml", "manifest.yaml", "manifest.json")
+
 
 def _format_validation_error(error: ValidationError) -> str:
     first = error.errors()[0]
@@ -60,8 +65,8 @@ class ProjectTemplate:
     def _find_manifest(self) -> Path:
         manifest_files = [
             path
-            for ext in (".yml", ".yaml", ".json")
-            if (path := self.path / f"manifest{ext}").exists()
+            for name in MANIFEST_NAMES
+            if (path := self.path / name).exists()
         ]
 
         if not manifest_files:

@@ -9,8 +9,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
 from jforge.template.filters import SAFE_FILTERS
 from jforge.template.render_errors import RENDER_ERRORS, exc_message
-
-_MANIFEST_NAMES = frozenset(("manifest.yml", "manifest.yaml", "manifest.json"))
+from jforge.template.template import MANIFEST_NAMES
 
 _ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
 _ENV.filters.update(SAFE_FILTERS)
@@ -39,7 +38,7 @@ def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> 
     try:
         for source in template_path.rglob("*"):
             rel = source.relative_to(template_path)
-            if source.is_file() and len(rel.parts) == 1 and rel.parts[0] in _MANIFEST_NAMES:
+            if source.is_file() and len(rel.parts) == 1 and rel.parts[0] in MANIFEST_NAMES:
                 continue
             rendered_parts: list[str] = []
             for segment in rel.parts:

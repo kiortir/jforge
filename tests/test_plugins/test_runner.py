@@ -22,6 +22,7 @@ from jforge.exceptions.plugins import (
     PluginExecutionException,
     PluginLintException,
     PluginNetworkUnavailableException,
+    PluginProtocolException,
     UntrustedPluginException,
 )
 from jforge.plugins import vendor
@@ -94,6 +95,19 @@ _NETWORK_MANIFEST = "\n".join(
     ]
 )
 
+_NETWORK_POST_MANIFEST = "\n".join(
+    [
+        "meta:",
+        "  name: demo",
+        "variables:",
+        "  - name: app_name",
+        "plugins:",
+        "  - path: plugins/post.py",
+        "    entrypoints: [after_generate]",
+        "    capabilities: [network]",
+    ]
+)
+
 _POST_MANIFEST = "\n".join(
     [
         "meta:",
@@ -140,6 +154,13 @@ _FAILING_POST_PLUGIN = "\n".join(
     [
         "def after_generate(dest, values, scratch):",
         "    raise RuntimeError('post boom')",
+    ]
+)
+
+_OK_POST_PLUGIN = "\n".join(
+    [
+        "def after_generate(dest, values, scratch):",
+        "    return None",
     ]
 )
 
@@ -197,6 +218,13 @@ class FakeRuntime:
                 f"Воркер не вернул ответ; stderr: {completed.stderr.strip()}"
             )
         return decode_response(lines[-1])
+
+
+class _ProtocolBrokenRuntime:
+    """Runtime double whose guest never produces a protocol answer."""
+
+    def run(self, plugin_path, request, *, scratch, allow_network, timeout=30.0):
+        raise PluginProtocolException("Плагин не вернул ответ воркера")
 
 
 class ConsentStub:
@@ -289,6 +317,22 @@ def test_no_plugins_noop(tmp_path: Path):
 
     result = _pre(runner, tpl, values)
 
+    assert result is values
+    assert runtime.calls == []
+    assert consent.calls == []
+
+
+def test_no_trust_flag_noop_without_plugins(tmp_path: Path):
+    tpl = _make_template(tmp_path, _NO_PLUGINS_MANIFEST, {})
+    runtime = FakeRuntime()
+    consent = ConsentStub("once")
+    runner = _make_runner(tmp_path, runtime, consent)
+    values = {"app_name": "x"}
+
+    result = _pre(runner, tpl, values, trust_flag=False, interactive=False)
+
+    # --no-trust is only meaningful when plugins are present: a plugin-less
+    # template runs the zero-overhead path even with the flag set.
     assert result is values
     assert runtime.calls == []
     assert consent.calls == []
@@ -478,6 +522,30 @@ def test_post_render_failure_raises_execution(tmp_path: Path):
     assert keep.read_text(encoding="utf-8") == "project"
 
 
+def test_post_render_protocol_failure_raises_execution(tmp_path: Path):
+    tpl = _make_template(tmp_path, _POST_MANIFEST, {"plugins/post.py": _OK_POST_PLUGIN})
+    runner = _make_runner(tmp_path, _ProtocolBrokenRuntime(), ConsentStub("once"))
+
+    with pytest.raises(PluginExecutionException) as exc_info:
+        _post(runner, tpl, {"app_name": "x"}, tmp_path / "dest")
+
+    # A guest that never answers the protocol is still an execution
+    # failure at the post-hook seam, not a leaked protocol error.
+    assert "Плагин не вернул ответ воркера" in str(exc_info.value)
+
+
+def test_post_render_network_unavailable_flows_through(tmp_path: Path):
+    tpl = _make_template(
+        tmp_path, _NETWORK_POST_MANIFEST, {"plugins/post.py": _OK_POST_PLUGIN}
+    )
+    runner = _make_runner(tmp_path, FakeRuntime(), ConsentStub("once"))
+
+    # The declared-but-unavailable network capability surfaces unchanged
+    # on the post-hook seam too.
+    with pytest.raises(PluginNetworkUnavailableException):
+        _post(runner, tpl, {"app_name": "x"}, tmp_path / "dest")
+
+
 def test_consent_asked_once_across_pre_and_post(tmp_path: Path):
     tpl = _make_template(tmp_path, _FULL_MANIFEST, {"plugins/hooks.py": _FULL_PLUGIN})
     runtime = FakeRuntime()
@@ -526,6 +594,38 @@ def test_network_capability_flows_through_unchanged(tmp_path: Path):
     # remapped by the runner: the runtime's refusal surfaces as-is.
     with pytest.raises(PluginNetworkUnavailableException):
         _pre(runner, tpl, {"app_name": "x"})
+
+
+def test_no_trust_flag_overrides_stored_trust(tmp_path: Path):
+    tpl = _make_template(tmp_path, _HOOKS_MANIFEST, {"plugins/hooks.py": _HOOKS_PLUGIN})
+    runtime = FakeRuntime()
+    consent = ConsentStub("once")
+    trust = TrustManager(tmp_path / "data")
+    trust.remember(IDENTITY, hash_plugin_files(tpl, ["plugins/hooks.py"]))
+    runner = PluginRunner(runtime, trust, consent=consent)
+
+    # An explicit distrust flag outranks stored trust: --no-trust aborts.
+    with pytest.raises(UntrustedPluginException) as exc_info:
+        _pre(runner, tpl, {"app_name": "x"}, trust_flag=False, interactive=True)
+
+    assert "--no-trust" in str(exc_info.value)
+    assert consent.calls == []
+    assert runtime.calls == []
+    assert len(trust.list_entries()) == 1
+
+
+def test_no_trust_flag_aborts_before_prompt(tmp_path: Path):
+    tpl = _make_template(tmp_path, _HOOKS_MANIFEST, {"plugins/hooks.py": _HOOKS_PLUGIN})
+    runtime = FakeRuntime()
+    consent = ConsentStub("once")
+    runner = _make_runner(tmp_path, runtime, consent)
+
+    with pytest.raises(UntrustedPluginException):
+        _pre(runner, tpl, {"app_name": "x"}, trust_flag=False, interactive=True)
+
+    assert consent.calls == []
+    assert runtime.calls == []
+    assert not (tmp_path / "data" / "trust.json").exists()
 
 
 def test_prompt_precedes_trust_flag(tmp_path: Path):

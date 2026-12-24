@@ -278,3 +278,14 @@ def test_safe_filters_available_in_render(tmp_path):
     dest = tmp_path / "dest"
     render_template(root, dest, {"name": "My.App v2!"})
     assert (dest / "name.txt").read_text(encoding="utf-8") == "my-app-v2\n"
+
+
+def test_invalid_regex_in_template_wrapped(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "bad.txt").write_text("{{ name | regex_replace('(', 'x') }}", encoding="utf-8")
+    rel = Path("bad.txt")
+    with pytest.raises(
+        TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
+    ):
+        render_template(root, tmp_path / "dest", {"name": "abc"})

@@ -7,6 +7,8 @@ environment: they must not grant access to the file system or the runtime.
 import re
 from collections.abc import Callable
 
+from jforge.exceptions.template import TemplateRenderException
+
 __all__ = ["SAFE_FILTERS", "regex_replace", "slugify"]
 
 
@@ -17,7 +19,12 @@ def slugify(value: str) -> str:
 
 def regex_replace(value: str, pattern: str, replacement: str) -> str:
     """Replace occurrences of ``pattern`` in ``value`` with ``replacement``."""
-    return re.sub(pattern, replacement, value)
+    try:
+        return re.sub(pattern, replacement, value)
+    except re.error as exc:
+        raise TemplateRenderException(
+            f"Некорректное регулярное выражение '{pattern}': {exc}"
+        ) from exc
 
 
 SAFE_FILTERS: dict[str, Callable[..., str]] = {

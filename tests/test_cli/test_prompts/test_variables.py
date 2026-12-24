@@ -1,7 +1,7 @@
 import questionary
 import pytest
 
-from jforge.cli.prompts.variables import ask_variables
+from jforge.cli.prompts.variables import _validate_multiselect_value, ask_variables
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import (
     ComputedVariablePresetException,
@@ -303,3 +303,92 @@ def test_kind_default_in_non_tty(monkeypatch):
         TemplateVariable(name="cache", kind="confirm", default="true"),
     ]
     assert ask_variables(specs, {}) == {"env": "b", "cache": "true"}
+
+
+class _FakeAsk:
+    def __init__(self, value):
+        self._value = value
+
+    def ask(self):
+        return self._value
+
+
+MULTISELECT_SPEC = TemplateVariable(
+    name="required_services", kind="multiselect", options=["a", "b", "c"]
+)
+
+
+def test_preset_string_split_trim_dedup_options_order():
+    assert _validate_multiselect_value(MULTISELECT_SPEC, "b, a, b") == ["a", "b"]
+
+
+def test_preset_empty_string_yields_empty_list():
+    assert _validate_multiselect_value(MULTISELECT_SPEC, "") == []
+
+
+def test_preset_list_normalized():
+    assert _validate_multiselect_value(MULTISELECT_SPEC, ["b"]) == ["b"]
+
+
+def test_preset_item_outside_options_raises():
+    with pytest.raises(
+        InvalidPresetValueException, match="допустимые варианты: a, b, c"
+    ):
+        _validate_multiselect_value(MULTISELECT_SPEC, "a,чужой")
+
+
+def test_non_tty_uses_list_default(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    v = ask_variables(
+        [
+            TemplateVariable(
+                name="required_services",
+                kind="multiselect",
+                options=["a", "b"],
+                default=["b"],
+            )
+        ],
+        {},
+    )
+    assert v == {"required_services": ["b"]}
+
+
+def test_non_tty_without_default_raises(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    with pytest.raises(MissingVariableValueException):
+        ask_variables([MULTISELECT_SPEC], {})
+
+
+def test_interactive_checkbox_answer_normalized(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(True))
+    captured = {}
+
+    def fake_checkbox(message, **kwargs):
+        captured.update(message=message, **kwargs)
+        return _FakeAsk(["b", "a"])
+
+    monkeypatch.setattr(questionary, "checkbox", fake_checkbox)
+    assert ask_variables([MULTISELECT_SPEC], {}) == {"required_services": ["a", "b"]}
+    assert captured["choices"] == ["a", "b", "c"]
+
+
+def test_interactive_empty_selection_allowed(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(True))
+    monkeypatch.setattr(
+        questionary, "checkbox", lambda *a, **k: _FakeAsk([])
+    )
+    assert ask_variables([MULTISELECT_SPEC], {}) == {"required_services": []}
+
+
+def test_interactive_cancelled_checkbox_raises_keyboard_interrupt(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(True))
+    monkeypatch.setattr(questionary, "checkbox", lambda *a, **k: _FakeAsk(None))
+    with pytest.raises(KeyboardInterrupt):
+        ask_variables([MULTISELECT_SPEC], {})
+
+
+def test_multiselect_preset_parsed(monkeypatch):
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    assert ask_variables([MULTISELECT_SPEC], {"required_services": "c, a"}) == {
+        "required_services": ["a", "c"]
+    }

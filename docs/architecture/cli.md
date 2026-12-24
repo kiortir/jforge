@@ -5,6 +5,10 @@
 A root `typer.Typer(name="jforge")` aggregates command groups:
 
 - `repo` -> `cli/commands/repo.py` (manage template repositories).
+- `create` -> `cli/commands/create.py` (generate a project from a chosen
+  template).
+- `trust` -> `cli/commands/trust.py` (list and revoke remembered plugin
+  trust decisions).
 
 Commands are **thin**: they orchestrate prompts and services and contain no
 business logic.
@@ -20,6 +24,25 @@ root app in `main.py`. A command typically:
 
 Example: `repo add` calls `select_repo()` (a prompt); the resulting
 `RepositoryMeta` is then handed to `RepositoryManager`.
+
+### `create`
+
+Resolves the template repository, collects variable values
+(`ask_variables`), resolves `computed` and `maven` variables
+(`GenerationService.resolve_values`), runs plugin `compute` /
+`before_render` entrypoints via `PluginRunner` (consent-gated), renders,
+then runs `after_generate` inside the repository context manager. Flags:
+`--set KEY=VALUE` (repeatable), `--trust` / `--no-trust` (one-shot
+consent override). Domain failures echo the Russian message and exit 1;
+a post-hook failure reports that the project exists but the hook failed
+and keeps the generated project. See [plugins.md](plugins.md) for the
+plugin security model.
+
+### `trust`
+
+`jforge trust list` shows remembered per-identity plugin trust entries;
+`jforge trust revoke IDENTITY` removes them (exit 1 when nothing is
+remembered).
 
 ## Prompts (`cli/prompts/`)
 
@@ -41,6 +64,10 @@ class Prompt[T](ABC):
 - `ask_input()` uniformly converts questionary's `None` (cancel) into
   `KeyboardInterrupt`, so commands don't repeat the check.
 - Implementations use `questionary` (text, password, path, select, confirm).
+- Manifest-variable and plugin-consent prompts (`ask_variables`,
+  `ask_consent`) are standalone functions under `cli/prompts/variables/`
+  and `cli/prompts/trust.py`; they return plain string values rather
+  than DTOs.
 
 ### Registry / selector pattern (`cli/prompts/repository/entrypoint.py`)
 

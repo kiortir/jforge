@@ -54,7 +54,7 @@ def _download_and_verify(url: str, expected_sha256: str) -> bytes:
     digest = hashlib.sha256()
     chunks: list[bytes] = []
     try:
-        with urllib.request.urlopen(url) as response:
+        with urllib.request.urlopen(url, timeout=60) as response:
             while True:
                 chunk = response.read(_DOWNLOAD_CHUNK_SIZE)
                 if not chunk:
@@ -90,7 +90,9 @@ def _unpack(asset_bytes: bytes, cache_dir: Path) -> None:
         cache_dir.mkdir(parents=True, exist_ok=True)
         _remove_stale(cache_dir)
         for item in unpacked.iterdir():
-            item.rename(cache_dir / item.name)
+            # shutil.move also works when the cache lives on another
+            # volume than the system temp dir (plain rename would fail).
+            shutil.move(str(item), str(cache_dir / item.name))
     finally:
         shutil.rmtree(unpacked, ignore_errors=True)
 

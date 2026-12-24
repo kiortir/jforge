@@ -22,6 +22,8 @@ from wasmtime import (
     Linker,
     Module,
     Store,
+    Trap,
+    TrapCode,
     WasiConfig,
 )
 
@@ -52,6 +54,16 @@ _EPOCH_TICKS = 1
 _STDIN_NAME = "request.json"
 
 _ERROR_TAIL_SIZE = 500
+
+
+def _is_epoch_interrupt(error: Exception) -> bool:
+    """Check the epoch-deadline trap via the typed wasmtime API.
+
+    ``Trap.trap_code`` returning :class:`TrapCode.INTERRUPT` is
+    available on the pinned wasmtime floor (>=51), so no brittle
+    message matching is involved.
+    """
+    return isinstance(error, Trap) and error.trap_code is TrapCode.INTERRUPT
 
 
 @dataclass
@@ -89,6 +101,11 @@ class PluginRuntime:
             raise PluginNetworkUnavailableException(
                 "Сетевые операции в плагинах недоступны: гостевое окружение "
                 "python.wasm не поддерживает сокеты"
+            )
+        if plugin_path.name == _WORKER_NAME:
+            raise PluginExecutionException(
+                f"Файл плагина не может называться '{_WORKER_NAME}': "
+                "это имя зарезервировано для воркера гостя"
             )
         if not plugin_path.is_file():
             raise PluginExecutionException(
@@ -214,7 +231,7 @@ class PluginRuntime:
             # The worker still answers {"ok": false, ...} on plugin
             # failures, so the response stays authoritative.
             return decode_response(line)
-        if error is not None and "wasm trap: interrupt" in str(error):
+        if error is not None and _is_epoch_interrupt(error):
             raise PluginExecutionException(
                 f"Плагин не завершился за {timeout} сек. и был прерван"
             ) from error

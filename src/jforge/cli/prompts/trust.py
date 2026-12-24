@@ -25,7 +25,7 @@ def ask_consent(
     """
     message = (
         f"Шаблон '{template_name}' из '{identity}' "
-        f"содержит исполняемый код: {', '.join(plugin_files)}. "
+        f"содержит исполняемый код: {', '.join(plugin_files) or 'нет'}. "
         f"Возможности: {', '.join(capabilities) or 'нет'}. "
         f"Плагину передаются значения переменных (кроме password). "
         f"Доверять и выполнить?"

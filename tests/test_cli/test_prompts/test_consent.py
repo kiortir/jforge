@@ -52,24 +52,15 @@ def test_ask_consent_once(monkeypatch):
 def test_ask_consent_deny(monkeypatch):
     captured = {}
     monkeypatch.setattr(questionary, "select", _fake_select("Нет", captured))
-    decision = ask_consent("demo", "local-id", ["plugins/hooks.py"], [])
+    decision = ask_consent("demo", "local-id", [], [])
     assert decision == "deny"
-    # Without declared capabilities the prompt names the absence explicitly.
+    # Empty plugin list and absent capabilities both render the explicit "нет".
+    assert "содержит исполняемый код: нет." in captured["message"]
     assert "Возможности: нет." in captured["message"]
 
 
 def test_ask_consent_cancel_interrupts(monkeypatch):
     captured = {}
-
-    def fake_select(message, **kwargs):
-        captured.update(message=message, **kwargs)
-
-        class _Question:
-            def ask(self):
-                return None
-
-        return _Question()
-
-    monkeypatch.setattr(questionary, "select", fake_select)
+    monkeypatch.setattr(questionary, "select", _fake_select(None, captured))
     with pytest.raises(KeyboardInterrupt):
         ask_consent("demo", "local-id", ["plugins/hooks.py"], ["network"])

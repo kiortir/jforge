@@ -269,3 +269,12 @@ def test_sandbox_blocks_dangerous_expr(tmp_path):
         TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
     ):
         render_template(root, tmp_path / "dest", {})
+
+
+def test_safe_filters_available_in_render(tmp_path):
+    root = tmp_path / "template"
+    root.mkdir()
+    (root / "name.txt").write_text("{{ name | slugify }}\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"name": "My.App v2!"})
+    assert (dest / "name.txt").read_text(encoding="utf-8") == "my-app-v2\n"

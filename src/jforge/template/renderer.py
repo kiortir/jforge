@@ -8,10 +8,12 @@ from jinja2.exceptions import SecurityError, TemplateSyntaxError, UndefinedError
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from jforge.exceptions.template import DestinationNotEmptyException, TemplateRenderException
+from jforge.template.filters import SAFE_FILTERS
 
 _MANIFEST_NAMES = frozenset(("manifest.yml", "manifest.yaml", "manifest.json"))
 
 _ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
+_ENV.filters.update(SAFE_FILTERS)
 
 
 def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> Path:

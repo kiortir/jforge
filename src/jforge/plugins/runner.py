@@ -1,10 +1,12 @@
 """Consent-gated execution of template plugin entrypoints.
 
 The runner owns the whole trust decision so no cli imports happen below
-the cli layer: a stored trust decision is honoured silently, interactive
-sessions are asked for consent (``remember``/``once``/``deny``), the
-``--trust`` flag grants a one-shot approval, and everything else fails
-closed with :class:`UntrustedPluginException`. Plugin code itself runs
+the cli layer. Resolution order: an explicit ``--no-trust`` aborts
+whenever plugins are present; a stored trust decision is honoured
+silently; interactive sessions are asked for consent (``remember``
+persists, ``once`` proceeds, ``deny`` aborts); the ``--trust`` flag
+grants a one-shot approval; everything else fails closed with
+:class:`UntrustedPluginException`. Plugin code itself runs
 in the sandboxed :class:`~jforge.plugins.runtime.PluginRuntime` guest;
 this module only vets plugin files (lint), keys trust by content hash,
 strips password-kind values from payloads and maps protocol outcomes

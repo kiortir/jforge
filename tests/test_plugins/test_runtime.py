@@ -9,7 +9,6 @@ before the guest asset is ever touched.
 """
 
 import os
-import socket
 from pathlib import Path
 
 import pytest
@@ -99,18 +98,6 @@ def scratch_dir(tmp_path: Path):
     return scratch
 
 
-@pytest.fixture
-def loopback_endpoint():
-    """A reachable loopback listener a plugin could connect to."""
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
-    try:
-        yield listener.getsockname()
-    finally:
-        listener.close()
-
-
 def test_compute_op_roundtrip_in_guest(
     runtime, plugin_path, request_, scratch_dir
 ):
@@ -167,7 +154,7 @@ def test_network_denied_without_capability(
 
 @pytest.mark.network
 def test_network_allowed_with_capability(
-    runtime, plugin_path, request_, scratch_dir, loopback_endpoint
+    runtime, plugin_path, request_, scratch_dir
 ):
     _prepared_python_wasm()
 

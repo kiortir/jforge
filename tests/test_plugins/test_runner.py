@@ -33,7 +33,7 @@ from jforge.plugins.protocol import (
     decode_response,
     encode_request,
 )
-from jforge.plugins.runner import PluginRunner
+from jforge.plugins.runner import PluginRunner, _public_payload
 from jforge.plugins.runtime import PluginRuntime
 
 WORKER_PATH = Path(worker_module.__file__)
@@ -665,3 +665,11 @@ def test_pre_render_end_to_end_in_real_guest(tmp_path: Path):
     )
 
     assert result["seen"] == "app_name"
+
+def test_public_payload_passes_list_values_through():
+    specs = [
+        TemplateVariable(name="required_services", kind="multiselect", options=["a"]),
+        TemplateVariable(name="secret", kind="password"),
+    ]
+    values = {"required_services": ["a"], "secret": "x"}
+    assert _public_payload(specs, values) == {"required_services": ["a"]}

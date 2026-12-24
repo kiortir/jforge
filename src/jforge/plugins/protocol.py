@@ -22,7 +22,7 @@ class OpRequest(BaseModel):
     protocol_version: int
     op: Literal["compute", "before_render", "after_generate"]
     name: str
-    payload: dict[str, str]
+    payload: dict[str, str | list[str]]
 
 
 class OpResponse(BaseModel):

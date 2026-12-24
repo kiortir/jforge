@@ -87,7 +87,7 @@ def _read_request() -> dict:
     return request
 
 
-def _validate_request(request: dict) -> tuple[str, dict[str, str]]:
+def _validate_request(request: dict) -> tuple[str, dict[str, str | list[str]]]:
     version = request.get("protocol_version")
     if (
         not isinstance(version, int)
@@ -170,7 +170,7 @@ def _check_arity(entrypoint, op: str, args: tuple) -> None:
         _fail(f"Неверная сигнатура точки входа '{op}': {error}", protocol_failure=True)
 
 
-def _run_op(op: str, entrypoint, payload: dict[str, str], scratch_dir: Path) -> None:
+def _run_op(op: str, entrypoint, payload: dict[str, str | list[str]], scratch_dir: Path) -> None:
     if op == "after_generate":
         dest = payload.get("dest")
         if dest is None:

@@ -166,11 +166,13 @@ file does not implement is an execution error. The three entrypoints:
 
 Payload semantics:
 
-- `values` is `dict[str, str]`; **`password`-kind values are excluded** and
-  never leave the host process.
-- Results of `compute`/`before_render` merge into `values`: later
-  entrypoints and the rendering itself see them (still without password
-  values).
+- `values` is `dict[str, str | list[str]]`: multiselect variables travel as
+  native JSON arrays of strings; scalar variables as strings.
+  **`password`-kind values are excluded** and never leave the host process.
+- Results of `compute`/`before_render` merge into `values` and must be
+  `dict[str, str]` — a plugin never returns lists (strict decoding rejects
+  them). Later entrypoints and the rendering itself see the merged values
+  (still without password values).
 - `scratch` is a fresh per-operation directory (`pathlib.Path`) and the
   only location a plugin can write to.
 - `after_generate` is **observation-only**: the destination crosses as the

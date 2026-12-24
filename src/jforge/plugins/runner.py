@@ -33,6 +33,7 @@ from jforge.plugins.lint import lint_plugin
 from jforge.plugins.protocol import PROTOCOL_VERSION, OpRequest, OpResponse
 from jforge.plugins.runtime import PluginRuntime
 from jforge.template.template import MANIFEST_NAMES, ProjectTemplate
+from jforge.template.types import TemplateValues
 
 _PRE_RENDER_OPS: tuple[str, ...] = ("compute", "before_render")
 
@@ -82,8 +83,8 @@ def _find_manifest_path(tpl_path: Path) -> Path | None:
 
 
 def _public_payload(
-    specs: Sequence[TemplateVariable], values: dict[str, str]
-) -> dict[str, str]:
+    specs: Sequence[TemplateVariable], values: TemplateValues
+) -> dict[str, str | list[str]]:
     """Values visible to plugins: password-kind values never leave the host."""
     kinds = {spec.name: spec.kind for spec in specs}
     return {
@@ -148,11 +149,11 @@ class PluginRunner:
         identity: str,
         template_name: str,
         tpl_path: Path,
-        values: dict[str, str],
+        values: TemplateValues,
         *,
         trust_flag: bool | None,
         interactive: bool,
-    ) -> dict[str, str]:
+    ) -> TemplateValues:
         """Run ``compute``/``before_render`` ops, merging results into values."""
         plugin_set = self._prepare(
             identity,
@@ -180,7 +181,7 @@ class PluginRunner:
         identity: str,
         template_name: str,
         tpl_path: Path,
-        values: dict[str, str],
+        values: TemplateValues,
         *,
         trust_flag: bool | None,
         interactive: bool,
@@ -303,7 +304,7 @@ class PluginRunner:
         spec: PluginSpec,
         plugin_path: Path,
         op: str,
-        payload: dict[str, str],
+        payload: dict[str, str | list[str]],
     ) -> OpResponse:
         """Run one op in the sandbox with a fresh per-op scratch dir."""
         request = OpRequest(

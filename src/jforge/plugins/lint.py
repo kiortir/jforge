@@ -123,7 +123,7 @@ def lint_plugin(path: Path) -> None:
     """
     try:
         source = path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise PluginLintException(
             f"{path.name}: файл плагина не читается: {error}"
         ) from error

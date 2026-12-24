@@ -117,3 +117,22 @@ def test_undecodable_file_rejected(tmp_path):
     message = str(exc_info.value)
     assert "plugin.py" in message
     assert "не читается" in message
+
+
+def test_unreadable_file_rejected(tmp_path, monkeypatch):
+    plugin_path = tmp_path / "plugin.py"
+    plugin_path.write_text("value = 1\n", encoding="utf-8")
+
+    def refusing_read_text(self, *args, **kwargs):
+        raise PermissionError(13, "access denied")
+
+    monkeypatch.setattr("pathlib.Path.read_text", refusing_read_text)
+
+    # Non-decode read errors (permissions, missing file mid-run, ...) must
+    # surface as lint failures, not raw OS errors.
+    with pytest.raises(PluginLintException) as exc_info:
+        lint_plugin(plugin_path)
+
+    message = str(exc_info.value)
+    assert "plugin.py" in message
+    assert "не читается" in message

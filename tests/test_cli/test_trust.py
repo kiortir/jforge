@@ -66,3 +66,4 @@ def test_trust_revoke_missing_exits_1(config_dir):
     result = CliRunner().invoke(app, ["trust", "revoke", identity])
     assert result.exit_code == 1
     assert f"Доверие не найдено: {identity}" in result.output
+    assert not (config_dir / "trust.json").exists()

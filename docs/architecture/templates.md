@@ -22,6 +22,24 @@ manifest property
        └─ TemplateManifest.model_validate(data) -> InvalidManifestException
 ```
 
+## Renderer source layout (`template/renderer.py`)
+
+The manifest sits at the template root; the rendered content lives in `src/`:
+
+- Render root is `<template root>/src/`. A template without a `src/`
+  directory (or with `src` as a file) raises `NoSourceDirException` before
+  any destination checks — strict convention, no fallback to the root.
+- Everything under `src/` is rendered path-segment by segment and copied
+  (binary passthrough for non-UTF-8); nothing outside `src/` is copied, so
+  the repository's README, docs and `plugins/` never reach generated projects.
+- The template-root manifest needs no exclusion: it is outside the render
+  root by construction.
+
+Plugin manifest `path`s stay template-root-relative (`plugins/hooks.py`
+next to the manifest), resolved by the plugin runner against the template
+root. Plugin files are executed, not copied: being outside `src/` keeps
+them out of the generated project.
+
 ## Manifest loader (`template/utils/manifest_loader/`)
 
 `ManifestLoader` selects a parser by file extension:
@@ -135,6 +153,8 @@ Each exception lives in its own file and is re-exported from `__init__.py`:
 - `MavenResolutionException` - unsupported or missing `channel`, malformed
   `artifact`, failed fetch, unparsable metadata, or no version for the
   declared channel.
+- `NoSourceDirException` - the template has no `src/` content directory
+  (strict convention; nothing is created).
 
 Preset collection errors live in `exceptions/prompt/`
 (`UnknownVariableException`, `ComputedVariablePresetException`,

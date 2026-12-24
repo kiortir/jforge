@@ -75,7 +75,7 @@ fields, and a `--set` preset targeting one is an error.
 
 | Field | Description |
 |---|---|
-| `path` | posix-relative path inside the template root: no absolute paths, no `..`, no `\`; must exist at generation time and cannot be named `worker.py` (reserved for the guest worker) |
+| `path` | posix-relative path inside the template root: no absolute paths, no `..`, no `\`; must exist at generation time and cannot be named `worker.py` (reserved for the guest worker) - the existence and name checks happen at generation time, not in the manifest DTO |
 | `entrypoints` | subset of `compute`, `before_render`, `after_generate`; only declared entrypoints are called |
 | `capabilities` | only `network` today; accepted by validation but unavailable in v1 |
 

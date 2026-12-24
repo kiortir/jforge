@@ -1,9 +1,11 @@
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 
 from jforge.config import TrustManager
+from jforge.dto.config import TrustEntry
 from jforge.plugins.hash import hash_plugin_files
 
 
@@ -73,3 +75,22 @@ def test_hash_stable_and_content_sensitive(data_dir):
     changed = hash_plugin_files(data_dir, ["plugins/compute.py", "plugins/helpers.py"])
 
     assert changed != first
+
+
+def test_store_returns_copy(data_dir):
+    manager = TrustManager(data_dir)
+    manager.remember("git|https://example.com|main", "a" * 64)
+
+    store = manager.store
+    store.entries.append(
+        TrustEntry(identity="intruder", plugin_hash="c" * 64, created_at=datetime.now())
+    )
+    store.entries[0].plugin_hash = "d" * 64
+
+    assert manager.store.entries == manager.list_entries()
+    assert len(manager.list_entries()) == 1
+    assert manager.list_entries()[0].plugin_hash == "a" * 64
+    assert not manager.is_trusted("intruder", "c" * 64)
+
+    fresh = TrustManager(data_dir)
+    assert fresh.list_entries() == manager.list_entries()

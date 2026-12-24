@@ -18,6 +18,13 @@ class TrustManager:
 
     @property
     def store(self) -> TrustStore:
+        # Unlike LocalConfigManager's live property this returns a defensive
+        # copy on purpose: mutating the result must never touch persisted
+        # state without an explicit remember/revoke call.
+        self._ensure_loaded()
+        return self._store.model_copy(deep=True)
+
+    def _ensure_loaded(self) -> TrustStore:
         if self._store is None:
             self._store = self._load()
         return self._store
@@ -29,21 +36,22 @@ class TrustManager:
 
     def _save(self) -> None:
         self._dir.mkdir(parents=True, exist_ok=True)
-        self._file.write_text(self.store.model_dump_json(indent=2))
+        self._file.write_text(self._ensure_loaded().model_dump_json(indent=2))
 
     def is_trusted(self, identity: str, plugin_hash: str) -> bool:
         return any(
             entry.identity == identity and entry.plugin_hash == plugin_hash
-            for entry in self.store.entries
+            for entry in self._ensure_loaded().entries
         )
 
     def remember(self, identity: str, plugin_hash: str) -> None:
-        for entry in self.store.entries:
+        store = self._ensure_loaded()
+        for entry in store.entries:
             if entry.identity == identity and entry.plugin_hash == plugin_hash:
                 entry.created_at = datetime.now()
                 break
         else:
-            self.store.entries.append(
+            store.entries.append(
                 TrustEntry(
                     identity=identity,
                     plugin_hash=plugin_hash,
@@ -53,12 +61,13 @@ class TrustManager:
         self._save()
 
     def revoke(self, identity: str) -> int:
-        kept = [entry for entry in self.store.entries if entry.identity != identity]
-        removed = len(self.store.entries) - len(kept)
+        store = self._ensure_loaded()
+        kept = [entry for entry in store.entries if entry.identity != identity]
+        removed = len(store.entries) - len(kept)
         if removed:
-            self.store.entries = kept
+            store.entries = kept
             self._save()
         return removed
 
     def list_entries(self) -> list[TrustEntry]:
-        return list(self.store.entries)
+        return list(self._ensure_loaded().entries)

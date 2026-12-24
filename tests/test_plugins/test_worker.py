@@ -141,6 +141,102 @@ def test_plugin_import_system_exit_reports_ok_false(tmp_path):
     assert "2" in response["error"]
 
 
+def test_plugin_bare_system_exit_reports_code_zero(tmp_path):
+    process = _run_worker(
+        tmp_path,
+        "\n".join(
+            [
+                "import sys",
+                "",
+                "",
+                "def compute(values, scratch):",
+                "    sys.exit()",
+            ]
+        ),
+        {
+            "protocol_version": 1,
+            "op": "compute",
+            "name": "vars",
+            "payload": {"greeting": "hello"},
+        },
+    )
+
+    assert process.returncode == 0
+    response = _parse_response(process)
+    assert response["ok"] is False
+    assert "sys.exit" in response["error"]
+    # A bare sys.exit() means a clean exit; rendering the code as None is a leak.
+    assert "код 0" in response["error"]
+    assert "None" not in response["error"]
+
+
+def test_plugin_import_bare_system_exit_reports_code_zero(tmp_path):
+    process = _run_worker(
+        tmp_path,
+        "import sys\n\nsys.exit()\n\n\ndef compute(values, scratch):\n    return {}\n",
+        {
+            "protocol_version": 1,
+            "op": "compute",
+            "name": "vars",
+            "payload": {"a": "1"},
+        },
+    )
+
+    assert process.returncode == 0
+    response = _parse_response(process)
+    assert response["ok"] is False
+    assert "sys.exit" in response["error"]
+    assert "код 0" in response["error"]
+    assert "None" not in response["error"]
+
+
+def test_plugin_base_exception_reports_ok_false(tmp_path):
+    process = _run_worker(
+        tmp_path,
+        "\n".join(
+            [
+                "def compute(values, scratch):",
+                "    raise KeyboardInterrupt",
+            ]
+        ),
+        {
+            "protocol_version": 1,
+            "op": "compute",
+            "name": "vars",
+            "payload": {"greeting": "hello"},
+        },
+    )
+
+    # The worker must still answer exactly one ok:false line instead of
+    # dying silently on a non-SystemExit BaseException.
+    assert process.returncode == 0
+    response = _parse_response(process)
+    assert response["ok"] is False
+    assert "варийн" in response["error"]
+    assert "KeyboardInterrupt" in response["error"]
+    assert "Traceback" in process.stderr
+
+
+def test_plugin_import_base_exception_reports_ok_false(tmp_path):
+    process = _run_worker(
+        tmp_path,
+        "raise KeyboardInterrupt\n\n\ndef compute(values, scratch):\n    return {}\n",
+        {
+            "protocol_version": 1,
+            "op": "compute",
+            "name": "vars",
+            "payload": {"a": "1"},
+        },
+    )
+
+    assert process.returncode == 0
+    response = _parse_response(process)
+    assert response["ok"] is False
+    assert "варийн" in response["error"]
+    assert "KeyboardInterrupt" in response["error"]
+    assert "Traceback" in process.stderr
+
+
 def test_worker_wrong_arity_reports_ok_false(tmp_path):
     process = _run_worker(
         tmp_path,

@@ -19,10 +19,12 @@ Contract:
   ``{"ok": true, "result": {...}}`` or ``{"ok": false, "error": "..."}``.
   Tracebacks go to stderr only.
 - Exit code is 0 for a successfully executed operation and for plugin
-  file/runtime failures, including a plugin calling ``sys.exit()``
-  (they still answer ``{"ok": false, ...}``); protocol failures (bad
-  argv, bad stdin JSON, unknown op, wrong protocol version,
-  missing/uncallable entrypoint, wrong arity) exit non-zero.
+  file/runtime failures, including a plugin calling ``sys.exit()`` —
+  a bare ``sys.exit()`` is reported as code 0 — and any other
+  ``BaseException`` (they all still answer ``{"ok": false, ...}``);
+  protocol failures (bad argv, bad stdin JSON, unknown op, wrong
+  protocol version, missing/uncallable entrypoint, wrong arity) exit
+  non-zero.
 """
 
 import importlib.util
@@ -40,6 +42,11 @@ _ALLOWED_OPS: frozenset[str] = frozenset(
 )
 
 _MODULE_NAME = "jforge_guest_plugin"
+
+
+def _exit_code_text(code: object) -> str:
+    """Render a ``SystemExit`` code for messages; a bare exit means 0."""
+    return "0" if code is None else str(code)
 
 
 def _is_string_map(value: object) -> bool:
@@ -120,12 +127,20 @@ def _load_entrypoint(plugin_path: Path, op: str):
         spec.loader.exec_module(module)
     except SystemExit as error:
         _fail(
-            f"Плагин прервал импорт через sys.exit(): код {error.code}",
+            f"Плагин прервал импорт через sys.exit(): "
+            f"код {_exit_code_text(error.code)}",
             protocol_failure=False,
         )
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
         _fail(f"Ошибка импорта плагина: {error}", protocol_failure=False)
+    except BaseException as error:
+        traceback.print_exc(file=sys.stderr)
+        _fail(
+            f"Аварийное прерывание при импорте плагина: "
+            f"{type(error).__name__}: {error}",
+            protocol_failure=False,
+        )
     entrypoint = getattr(module, op, None)
     if entrypoint is None:
         _fail(
@@ -171,12 +186,20 @@ def _run_op(op: str, entrypoint, payload: dict[str, str], scratch_dir: Path) -> 
         result = entrypoint(*args)
     except SystemExit as error:
         _fail(
-            f"Плагин прервал выполнение через sys.exit() ({op}): код {error.code}",
+            f"Плагин прервал выполнение через sys.exit() ({op}): "
+            f"код {_exit_code_text(error.code)}",
             protocol_failure=False,
         )
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
         _fail(f"Ошибка выполнения плагина ({op}): {error}", protocol_failure=False)
+    except BaseException as error:
+        traceback.print_exc(file=sys.stderr)
+        _fail(
+            f"Плагин аварийно прервал выполнение ({op}): "
+            f"{type(error).__name__}: {error}",
+            protocol_failure=False,
+        )
     if op == "after_generate":
         _emit({"ok": True})
         return

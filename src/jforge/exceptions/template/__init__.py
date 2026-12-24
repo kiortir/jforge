@@ -9,6 +9,7 @@ from .maven_extra_missing_exception import MavenExtraMissingException
 from .maven_resolution_exception import MavenResolutionException
 from .no_source_dir_exception import NoSourceDirException
 from .template_render_exception import TemplateRenderException
+from .when_evaluation_exception import WhenEvaluationException
 
 __all__ = (
     "ComputedCycleException",
@@ -20,4 +21,5 @@ __all__ = (
     "MavenResolutionException",
     "NoSourceDirException",
     "TemplateRenderException",
+    "WhenEvaluationException",
 )

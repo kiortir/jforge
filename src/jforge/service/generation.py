@@ -17,6 +17,8 @@ from jforge.template.computed import resolve_computed
 from jforge.template.maven import resolve_maven
 from jforge.template.renderer import render_template
 from jforge.template.template import ProjectTemplate
+from jforge.template.types import TemplateValues
+from jforge.template.when import filter_when
 
 _URL_SCHEMES = ("https://", "http://", "ssh://", "git://", "git@")
 _SCP_LIKE_URL = re.compile(r"^[A-Za-z0-9._~-]+@[A-Za-z0-9._~-]+:[^/].*$")
@@ -55,15 +57,18 @@ class GenerationService:
         return list(template.manifest.variables)
 
     def resolve_values(
-        self, specs: list[TemplateVariable], values: dict[str, str]
-    ) -> dict[str, str]:
+        self, specs: list[TemplateVariable], values: TemplateValues
+    ) -> TemplateValues:
         """Resolve computed variables first, then typed (maven) variables.
 
         Computed results merge into ``values`` before maven resolution, and
-        preset keys (pins) are kept as-is by both resolvers.
+        preset keys (pins) are kept as-is by both resolvers. Between the two,
+        ``when`` conditions gate which typed variables resolve at all: a falsy
+        condition drops the spec, so no request is made for it.
         """
         values.update(resolve_computed(specs, values))
-        return resolve_maven(specs, values)
+        active_specs = filter_when(specs, values)
+        return resolve_maven(active_specs, values)
 
     def ensure_dest_not_in_source(self, meta: RepositoryMeta, dest: Path) -> None:
         if not isinstance(meta, LocalRepositoryMeta):

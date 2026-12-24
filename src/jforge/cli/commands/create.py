@@ -29,6 +29,7 @@ from jforge.exceptions.prompt import (
     InvalidPresetValueException,
     MissingVariableValueException,
     UnknownVariableException,
+    WhenExcludedVariablePresetException,
 )
 from jforge.exceptions.repository import (
     RepositoryBranchCheckoutException,
@@ -45,6 +46,7 @@ from jforge.exceptions.template import (
     MavenResolutionException,
     NoSourceDirException,
     TemplateRenderException,
+    WhenEvaluationException,
 )
 from jforge.plugins.runner import PluginRunner
 from jforge.plugins.runtime import PluginRuntime
@@ -73,6 +75,7 @@ _DOMAIN_EXCEPTIONS = (
     MissingVariableValueException,
     ComputedVariablePresetException,
     InvalidPresetValueException,
+    WhenExcludedVariablePresetException,
     PluginLintException,
     PluginExecutionException,
     PluginProtocolException,

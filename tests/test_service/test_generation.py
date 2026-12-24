@@ -6,6 +6,7 @@ import pytest
 from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
 from jforge.dto.template.manifest import TemplateVariable
+from jforge.exceptions.prompt import WhenExcludedVariablePresetException
 from jforge.exceptions.template import (
     ComputedCycleException,
     DestinationInsideTemplateSourceException,
@@ -194,3 +195,35 @@ def test_generate_non_empty_dest_raises(service, tmp_path):
     (dest / "old.txt").write_text("old", encoding="utf-8")
     with pytest.raises(DestinationNotEmptyException):
         service.generate(root, {}, dest)
+
+
+def _gated_spec(selected):
+    svc = TemplateVariable(
+        name="required_services", kind="multiselect", options=["a"], default=selected
+    )
+    gated = TemplateVariable(
+        name="v",
+        type="maven",
+        artifact="g:a",
+        repo="https://r",
+        channel="release",
+        when="'a' in required_services",
+    )
+    return [svc, gated]
+
+
+def test_resolve_values_when_excluded_skips_maven(service):
+    values = service.resolve_values(_gated_spec([]), {"required_services": []})
+    assert values == {"required_services": []}
+
+
+def test_resolve_values_preset_on_when_excluded_raises(service):
+    with pytest.raises(WhenExcludedVariablePresetException):
+        service.resolve_values(_gated_spec([]), {"v": "1.0.0", "required_services": []})
+
+
+def test_resolve_values_when_included_keeps_pinned_value(service):
+    values = service.resolve_values(
+        _gated_spec(["a"]), {"v": "9.9.9", "required_services": ["a"]}
+    )
+    assert values["v"] == "9.9.9"

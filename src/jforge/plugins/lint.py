@@ -62,7 +62,7 @@ _FORBIDDEN_CALLS: frozenset[str] = frozenset(
     }
 )
 
-_DUNDER_STRING_PATTERN = re.compile(r"^__\w+__$")
+_DUNDER_STRING_PATTERN = re.compile(r"__\w+__")
 
 _RELATIVE_IMPORT_DESCRIPTION = "относительный импорт"
 
@@ -121,7 +121,12 @@ def lint_plugin(path: Path) -> None:
     message contains one ``"{path.name}:{lineno}: запрещено в плагине:
     {что}"`` line per violation, joined by newlines.
     """
-    source = path.read_text(encoding="utf-8")
+    try:
+        source = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise PluginLintException(
+            f"{path.name}: файл плагина не читается: {error}"
+        ) from error
     try:
         tree = ast.parse(source)
     except SyntaxError as error:

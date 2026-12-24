@@ -1,10 +1,11 @@
 import pytest
+from pathlib import Path
 
 from jforge.exceptions.plugins import PluginLintException
 from jforge.plugins.lint import lint_plugin
 
 
-def _write_plugin(tmp_path, source: str):
+def _write_plugin(tmp_path, source: str) -> Path:
     plugin_path = tmp_path / "plugin.py"
     plugin_path.write_text(source, encoding="utf-8")
     return plugin_path
@@ -103,3 +104,15 @@ def test_syntax_error_rejected(tmp_path):
         lint_plugin(plugin_path)
 
     assert "plugin.py" in str(exc_info.value)
+
+
+def test_undecodable_file_rejected(tmp_path):
+    plugin_path = tmp_path / "plugin.py"
+    plugin_path.write_bytes(b"value = '\xff\xfe'\n")
+
+    with pytest.raises(PluginLintException) as exc_info:
+        lint_plugin(plugin_path)
+
+    message = str(exc_info.value)
+    assert "plugin.py" in message
+    assert "не читается" in message

@@ -29,20 +29,21 @@ model must become explicit instead of implicit.
 - Built-in declarative prompt kinds: choice, confirm, int/float, password.
 - An explicitly declared plugin escape hatch (manifest `plugins:` section) for
   logic the core cannot express.
-- Honest, layered security for plugins: AST lint (guardrail) → subprocess
-  execution (crash/side-effect isolation) → explicit consent persisted per
-  repository identity (`jforge trust`).
+- Honest, layered security for plugins: AST lint (guardrail) → WASI/wasmtime
+  execution (engine-enforced capabilities) → explicit consent persisted per
+  repository identity plus plugin content hash (`jforge trust`).
 - Templates without `plugins:` stay safe-by-construction: zero code execution,
   zero consent friction.
 
 ## Non-goals (v1)
 
-- WASI/wasmtime plugin runtime (v2 hardening target; see Approaches).
 - Plugin-provided interactive prompt kinds — prompts stay declarative in v1.
 - Container / microVM isolation (Docker on the user's machine is unacceptable).
 - Plugin signing, marketplace, cross-template dependencies.
-- True *enforcement* of the capability list in v1 subprocess mode (see Honest
-  limits).
+- A subprocess fallback runtime: the WASI runtime is the only execution path
+  in v1 (the JSON stdio protocol and the worker boundary stay
+  runtime-agnostic, so a plain-subprocess dev mode can be added later without
+  protocol changes).
 
 ## Anti-goals (failure even if it "works")
 
@@ -65,6 +66,8 @@ model must become explicit instead of implicit.
 - pydantic v2 for manifest validation; exceptions grouped by domain, one class
   per file; tests mirror `src/`; uv + pytest; Conventional Commits.
 - httpx enters only as an optional dependency (extra), keeping the core lean.
+- The WASI runtime stack (wasmtime-py + `python.wasm` + stdlib) ships as a
+  core dependency; the tens-of-MB size increase is accepted (owner decision).
 - Windows-first for the primary user; must stay cross-platform for git
   repository providers.
 
@@ -91,8 +94,8 @@ Execution-runtime sub-decision inside C (discussed at length with the owner):
 | Option | Verdict |
 |---|---|
 | "Own interpreter" / restricted-import VM in CPython | Rejected as a security boundary (rexec/pysandbox/RestrictedPython dead ends; AST filters are bypassed via the object graph, and cannot see DoS). Kept only as the AST-lint guardrail layer. |
-| Subprocess + capability IPC | **Chosen for v1.** Fresh interpreter removes shared-state escapes, monkeypatching and host crashes. Cannot enforce network/fs restrictions (honest limit; consent remains the trust model). |
-| WASI (wasmtime + `python.wasm`) | Chosen as the v2 target. Real engine-enforced capabilities; same manifest contract (`capabilities:` becomes enforced). |
+| Subprocess + capability IPC | Superseded: its protocol and worker boundary are kept (runtime-agnostic), but it is no longer an execution path. Cannot enforce network/fs restrictions. |
+| WASI (wasmtime + `python.wasm`) | **Chosen, in v1 scope** (owner decision; originally the v2 target): real engine-enforced capabilities under the same manifest contract. Recon (2026-12): `wasi:sockets` is fully implemented in wasmtime with deny-by-default grants; CPython targets wasm32-wasi at tier 2 with packaging helpers for `python.wasm` distribution. |
 | Containers / microVMs | Rejected: requires Docker on the user machine, painful on Windows, overkill for a scaffolding CLI. |
 
 ## The design
@@ -190,23 +193,50 @@ New package `src/jforge/plugins/`:
   guardrail and diagnostics layer, **not** a security boundary.
 - `protocol.py` — JSON messages over stdio between jforge and the plugin
   worker: request `{op, name, payload}`, response `{ok, result | error}`;
-  versioned (`protocol_version`) so the WASI v2 runtime can reuse the
-  contract. Ops map to entrypoints:
+  versioned (`protocol_version`) so the same contract is reused by any
+  runtime — the WASI guest worker speaks it unchanged. Ops map to entrypoints:
   - `compute(values) -> dict` — derive extra values;
   - `before_render(values) -> dict` — mutate/augment values before rendering;
   - `after_generate(dest, values) -> None` — post-generation actions.
-- `runtime.py` — subprocess execution: a fresh interpreter runs a worker
-  module (`python -m jforge.plugins.worker`), one op per invocation, with a
-  timeout; non-zero exit or malformed JSON → `PluginExecutionException`.
+- `runtime.py` — WASI execution via `wasmtime-py`, in v1 scope (owner
+  decision; see Approaches): the plugin worker module runs inside a bundled
+  CPython `python.wasm` (wasm32-wasip2 preferred, WASI 0.2; the builder pins
+  an upstream/community build and its version). The same `protocol.py` JSON
+  stdio messages are used; the worker code is identical to what a plain
+  subprocess would run, so a subprocess dev mode can be added later without
+  protocol changes.
+  - **Enforced capabilities** — this is what makes WASI the security
+    boundary: filesystem = only the scratch dir preopened read-write (plus
+    the plugin dir read-only); network = `wasi:sockets` granted only when
+    `network` is declared, otherwise socket creation fails inside the
+    sandbox; no ambient authority.
+  - Per-op timeouts; a guest trap or abort → `PluginExecutionException`.
+  - Wasmtime AOT/module cache in the platform cache dir to keep per-op
+    startup acceptable (builder decides details).
+  - The guest environment is ours: **plugins are stdlib-only in v1** (the
+    bundled stdlib; upstream packaging already strips test suite, tkinter,
+    curses, multiprocessing). Vendoring popular libraries is a future
+    decision. Note: `type: maven` resolution runs in the host process with
+    real httpx and does not depend on guest sockets.
+  - WASI level: 0.2 (wasip2) is the target because `wasi:sockets` is a
+    Preview 2 API. If the bundled CPython build turns out to be wasip1-only,
+    v1 ships with `network` declared-but-unavailable (clear error at plugin
+    run time); the builder verifies the exact triple during implementation.
+  - Weight accepted by the owner during design: jforge grows by the wasmtime
+    engine, `python.wasm` and the stdlib — tens of MB, shipped as a core
+    dependency (an opt-in extra would create half-installed states for a
+    core feature).
 - Trust persistence (see §6) lives in `config/` or `plugins/trust.py` —
   builder decides.
 
-**Honest limits (must appear in user docs):** in v1 subprocess mode the
-`capabilities` list is *transparency* (shown in the consent UI) and a forward
-contract for WASI v2 — the OS does not enforce it; the scratch directory is
-passed to the plugin as a convention (a temp dir path in the payload), not
-enforced. The v1 protection stack is lint (accidents) + subprocess (crashes,
-side effects on the host process) + consent (the actual trust decision).
+**Honest limits (must appear in user docs):** WASI enforces filesystem and
+network capabilities at the engine level, but it is not a guarantee of total
+safety: bugs in wasmtime itself, side channels, and resource exhaustion
+inside the guest (mitigated by per-op timeouts; CPU/memory limits are a
+builder decision) remain residual risks. Lint stays a guardrail; consent
+stays the trust decision about *whose code* runs. The v1 stack is: lint
+(accidents + diagnostics) → WASI (engine-enforced capabilities) → consent
+(trust in the author).
 
 **Payload contract:** `values` remain `dict[str, str]`. Password-kind values
 are **excluded** from plugin payloads in v1 (documented in the consent UI: the
@@ -279,6 +309,9 @@ Unit tests mirror `src/`:
 - computed resolution order and cycle detection;
 - maven resolution with a mocked httpx transport (incl. offline and bad
   metadata);
+- WASI runtime: scratch-dir preopen visibility, network denial without the
+  capability vs success with it (loopback fixture), timeout and guest-trap
+  handling, stdlib-only import environment, protocol over guest stdio.
 - trust store and consent flow (questionary stubs);
 - renderer parity after the sandboxed-environment switch.
 
@@ -289,8 +322,8 @@ A fixtures tree with sample templates (safe; lint-failing; plugin-using).
 - Update `docs/architecture/overview.md` (module table, `create` flow) and
   `templates.md` (manifest reference).
 - New `docs/architecture/plugins.md`: the security model, the honest limits,
-  the WASI v2 path, and the plugin author contract (entrypoint signatures,
-  protocol).
+  the WASI execution model, and the plugin author contract (entrypoint
+  signatures, protocol, stdlib-only guest environment).
 - Author-facing README section in the repo's existing language/style.
 
 ### 11. Compatibility
@@ -305,6 +338,9 @@ sandboxed environment class swap.
 - Exact filter allow-list for computed expressions.
 - Trust storage shape (`trust.json` vs config section).
 - Maven snapshot-channel semantics; httpx timeout defaults.
-- Worker packaging details (module path, interpreter selection under uv).
+- Choice and version pinning of the bundled CPython wasm32-wasi build
+  (upstream vs community; wasip2 vs wasip1 availability), wasmtime engine
+  limits (memory/CPU) and AOT cache configuration.
+- Worker packaging details (worker module layout inside the guest).
 - Seam placement for computed/maven resolution inside `GenerationService`.
 - Prompt registry wiring details.

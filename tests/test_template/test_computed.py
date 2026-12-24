@@ -55,3 +55,7 @@ def test_computed_filter_wrong_arity_raises():
     ]
     with pytest.raises(ComputedRenderException, match="Ошибка вычисления 'cleaned'"):
         resolve_computed(specs, {"artifact_id": "abc"})
+
+def test_computed_referencing_list_value():
+    spec = TemplateVariable(name="note", computed="{{ services }}")
+    assert resolve_computed([spec], {"services": ["a"]})["note"] == "['a']"

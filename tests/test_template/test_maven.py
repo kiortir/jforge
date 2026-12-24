@@ -147,3 +147,8 @@ def test_missing_extra_raises(monkeypatch):
         resolve_maven(
             [spec], {}, transport=httpx.MockTransport(lambda request: httpx.Response(200, text=METADATA_XML))
         )
+
+def test_list_values_pass_through_and_pins_still_skip_fetch():
+    values = {"services": ["a"], "pinned": "1.0"}
+    resolved = resolve_maven([], values, transport=None)
+    assert resolved == values

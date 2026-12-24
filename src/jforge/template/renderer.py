@@ -13,12 +13,13 @@ from jforge.exceptions.template import (
 )
 from jforge.template.filters import SAFE_FILTERS
 from jforge.template.render_errors import RENDER_ERRORS, exc_message
+from jforge.template.types import TemplateValues
 
 _ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
 _ENV.filters.update(SAFE_FILTERS)
 
 
-def render_template(template_path: Path, dest: Path, values: dict[str, str]) -> Path:
+def render_template(template_path: Path, dest: Path, values: TemplateValues) -> Path:
     template_path = Path(template_path)
     dest = Path(dest)
 
@@ -106,7 +107,7 @@ def _move_into_place(staging: Path, dest: Path) -> None:
         ) from exc
 
 
-def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> list[str]:
+def _render_segment(segment: str, rel: Path, values: TemplateValues) -> list[str]:
     try:
         rendered = _ENV.from_string(segment).render(**values)
     except RENDER_ERRORS as exc:
@@ -124,7 +125,7 @@ def _render_segment(segment: str, rel: Path, values: dict[str, str]) -> list[str
 
 
 def _render_file(
-    source: Path, target: Path, display: Path, rel: Path, values: dict[str, str]
+    source: Path, target: Path, display: Path, rel: Path, values: TemplateValues
 ) -> None:
     content = source.read_bytes()
     try:

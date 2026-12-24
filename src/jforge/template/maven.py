@@ -17,6 +17,7 @@ from jforge.exceptions.template import (
     MavenExtraMissingException,
     MavenResolutionException,
 )
+from jforge.template.types import TemplateValues
 from jforge.logger import logger
 
 if TYPE_CHECKING:
@@ -31,9 +32,9 @@ _CHANNEL_TAGS = {"release": "release", "latest": "latest"}
 
 def resolve_maven(
     specs: Sequence[TemplateVariable],
-    values: dict[str, str],
+    values: TemplateValues,
     transport: "httpx.BaseTransport | None" = None,
-) -> dict[str, str]:
+) -> TemplateValues:
     """Resolve maven variables and return ``values`` extended with them.
 
     A maven spec whose ``name`` is already present in ``values`` counts as a

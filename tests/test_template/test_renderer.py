@@ -356,3 +356,11 @@ def test_wrong_arity_filter_wrapped(tmp_path):
         TemplateRenderException, match=re.escape(f"Ошибка рендеринга {rel}: ")
     ):
         render_template(root, tmp_path / "dest", {"name": "abc"})
+
+def test_renders_list_value_and_in_check(tmp_path):
+    root = tmp_path / "tpl"
+    (root / "src").mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (root / "src" / "pom.xml").write_text("{% if 'a' in services %}on{% endif %}|{{ services }}", encoding="utf-8")
+    out = render_template(root, tmp_path / "dest", {"services": ["a", "b"]})
+    assert (out / "pom.xml").read_text(encoding="utf-8") == "on|['a', 'b']"

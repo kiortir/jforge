@@ -16,6 +16,7 @@ from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.template import ComputedCycleException, ComputedRenderException
 from jforge.template.filters import SAFE_FILTERS
 from jforge.template.render_errors import RENDER_ERRORS, exc_message
+from jforge.template.types import TemplateValues
 
 __all__ = ["resolve_computed"]
 
@@ -26,8 +27,8 @@ _ENV.filters.update(SAFE_FILTERS)
 
 
 def resolve_computed(
-    specs: Sequence[TemplateVariable], values: dict[str, str]
-) -> dict[str, str]:
+    specs: Sequence[TemplateVariable], values: TemplateValues
+) -> TemplateValues:
     """Resolve computed variables and return ``values`` extended with them.
 
     Computed expressions are rendered in topological order of their mutual
@@ -83,7 +84,7 @@ def _topological_order(dependencies: dict[str, set[str]]) -> list[str]:
     return order
 
 
-def _render_expression(spec: TemplateVariable, values: dict[str, str]) -> str:
+def _render_expression(spec: TemplateVariable, values: TemplateValues) -> str:
     try:
         return _ENV.from_string(spec.computed).render(**values)
     except RENDER_ERRORS as exc:

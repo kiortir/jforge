@@ -1,0 +1,242 @@
+"""wasmtime-backed sandboxed execution engine for template plugins.
+
+Every operation runs in a fresh CPython wasm32-wasi guest (see
+:mod:`jforge.plugins.vendor`): the staged worker and the plugin copy are
+preopened read-only, the caller-provided scratch directory is the only
+read-write preopen, and stdio is wired through host callbacks and a
+request file. Wall-clock limits are enforced with wasmtime epoch
+interruption (prompt for CPU-bound guests) plus a watchdog thread that
+abandons guests still blocked in WASI syscalls after the timeout.
+"""
+
+import shutil
+import tempfile
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from wasmtime import (
+    Config,
+    Engine,
+    ExitTrap,
+    Linker,
+    Module,
+    Store,
+    WasiConfig,
+)
+
+from jforge.exceptions.plugins import (
+    PluginExecutionException,
+    PluginNetworkUnavailableException,
+    PluginProtocolException,
+)
+from jforge.logger import logger
+from jforge.plugins import vendor
+from jforge.plugins.protocol import (
+    OpRequest,
+    OpResponse,
+    decode_response,
+    encode_request,
+)
+
+_WORKER_NAME = "worker.py"
+
+_PYTHON_GUEST_DIR = "/python"
+
+_STAGE_GUEST_DIR = "/jforge"
+
+_SCRATCH_GUEST_DIR = "/scratch"
+
+_EPOCH_TICKS = 1
+
+_STDIN_NAME = "request.json"
+
+_ERROR_TAIL_SIZE = 500
+
+
+@dataclass
+class _GuestOutcome:
+    """Raw result of one guest launch, filled in by the guest thread."""
+
+    stdout: bytes = b""
+    stderr: bytes = b""
+    error: Exception | None = None
+    done: bool = field(default=False)
+
+
+class PluginRuntime:
+    """Runs one plugin operation at a time inside the wasm guest."""
+
+    def run(
+        self,
+        plugin_path: Path,
+        request: OpRequest,
+        *,
+        scratch: Path,
+        allow_network: bool,
+        timeout: float = 30.0,
+    ) -> OpResponse:
+        """Execute ``request`` against ``plugin_path`` in the guest.
+
+        The guest sees only a read-only view of the staged worker and
+        plugin copies plus the read-write ``scratch`` preopen. Network
+        access is refused before launch: the pinned wasm32-wasi guest
+        has no working socket support on wasmtime, so
+        ``allow_network=True`` always raises
+        :class:`PluginNetworkUnavailableException`.
+        """
+        if allow_network:
+            raise PluginNetworkUnavailableException(
+                "Сетевые операции в плагинах недоступны: гостевое окружение "
+                "python.wasm не поддерживает сокеты"
+            )
+        if not plugin_path.is_file():
+            raise PluginExecutionException(
+                f"Файл плагина не найден: {plugin_path}"
+            )
+        if not scratch.is_dir():
+            raise PluginExecutionException(
+                f"Каталог scratch плагина не найден: {scratch}"
+            )
+        python_wasm = vendor.ensure_python_wasm()
+        with tempfile.TemporaryDirectory(
+            prefix="jforge-plugin-op-", ignore_cleanup_errors=True
+        ) as staging:
+            staging_path = Path(staging)
+            stage_dir = self._stage_operation(staging_path, plugin_path)
+            stdin_file = staging_path / _STDIN_NAME
+            stdin_file.write_text(encode_request(request), encoding="utf-8")
+            outcome = self._execute_guest(
+                python_wasm,
+                stage_dir=stage_dir,
+                plugin_name=plugin_path.name,
+                stdin_file=stdin_file,
+                scratch=scratch,
+                timeout=timeout,
+            )
+        return self._interpret(outcome, timeout)
+
+    def _stage_operation(self, staging_path: Path, plugin_path: Path) -> Path:
+        """Copy the worker and the plugin into a per-op read-only dir."""
+        stage_dir = staging_path / "op"
+        stage_dir.mkdir()
+        shutil.copyfile(plugin_path, stage_dir / plugin_path.name)
+        shutil.copyfile(self._worker_path(), stage_dir / _WORKER_NAME)
+        return stage_dir
+
+    def _worker_path(self) -> Path:
+        return Path(__file__).with_name(_WORKER_NAME)
+
+    def _execute_guest(
+        self,
+        python_wasm: Path,
+        *,
+        stage_dir: Path,
+        plugin_name: str,
+        stdin_file: Path,
+        scratch: Path,
+        timeout: float,
+    ) -> _GuestOutcome:
+        """Launch the guest once and return its raw outcome.
+
+        The guest runs on its own daemon thread so a launch still stuck
+        in a blocking WASI syscall can be abandoned after ``timeout``
+        even though epoch interruption cannot reach it there.
+        """
+        config = Config()
+        config.epoch_interruption = True
+        engine = Engine(config)
+        linker = Linker(engine)
+        linker.define_wasi()
+        module = Module.from_file(engine, str(python_wasm))
+        store = Store(engine)
+
+        stdout: bytearray = bytearray()
+        stderr: bytearray = bytearray()
+        outcome = _GuestOutcome()
+
+        def guest() -> None:
+            try:
+                instance = linker.instantiate(store, module)
+                start = instance.exports(store)["_start"]
+                start(store)
+            except Exception as error:  # noqa: BLE001 - reported, not swallowed
+                outcome.error = error
+            finally:
+                outcome.stdout = bytes(stdout)
+                outcome.stderr = bytes(stderr)
+                outcome.done = True
+                store.close()
+
+        wasi = WasiConfig()
+        wasi.argv = [
+            "python",
+            f"{_STAGE_GUEST_DIR}/{_WORKER_NAME}",
+            f"{_STAGE_GUEST_DIR}/{plugin_name}",
+            _SCRATCH_GUEST_DIR,
+        ]
+        wasi.env = [["PYTHONHOME", _PYTHON_GUEST_DIR]]
+        wasi.stdin_file = str(stdin_file)
+        wasi.stdout_custom = stdout.extend
+        wasi.stderr_custom = stderr.extend
+        wasi.preopen_dir(str(python_wasm.parent), _PYTHON_GUEST_DIR, fs_mutable=False)
+        wasi.preopen_dir(str(stage_dir), _STAGE_GUEST_DIR, fs_mutable=False)
+        wasi.preopen_dir(str(scratch), _SCRATCH_GUEST_DIR, fs_mutable=True)
+        store.set_wasi(wasi)
+        store.set_epoch_deadline(_EPOCH_TICKS)
+
+        logger.debug("Запуск гостя плагина: {}", plugin_name)
+        timer = threading.Timer(timeout, engine.increment_epoch)
+        timer.daemon = True
+        timer.start()
+        thread = threading.Thread(target=guest, daemon=True)
+        thread.start()
+        try:
+            thread.join(timeout)
+        finally:
+            timer.cancel()
+        if not outcome.done:
+            raise PluginExecutionException(
+                f"Плагин не завершился за {timeout} сек. и был прерван"
+            )
+        return outcome
+
+    def _interpret(self, outcome: _GuestOutcome, timeout: float) -> OpResponse:
+        """Classify the guest outcome and decode the worker response."""
+        error = outcome.error
+        if isinstance(error, ExitTrap):
+            line = self._response_line(outcome.stdout)
+            if line is None:
+                raise PluginExecutionException(
+                    f"Гость плагина завершился с кодом {error.code}, "
+                    f"не вернув ответ воркера: {self._stderr_tail(outcome.stderr)}"
+                ) from error
+            # The worker still answers {"ok": false, ...} on plugin
+            # failures, so the response stays authoritative.
+            return decode_response(line)
+        if error is not None and "wasm trap: interrupt" in str(error):
+            raise PluginExecutionException(
+                f"Плагин не завершился за {timeout} сек. и был прерван"
+            ) from error
+        if error is not None:
+            raise PluginExecutionException(
+                f"Гость плагина аварийно завершился: {self._stderr_tail(outcome.stderr) or error}"
+            ) from error
+        line = self._response_line(outcome.stdout)
+        if line is None:
+            raise PluginProtocolException("Плагин не вернул ответ воркера")
+        return decode_response(line)
+
+    def _response_line(self, stdout: bytes) -> str | None:
+        """Return the last non-empty stdout line, if any."""
+        text = stdout.decode("utf-8", errors="replace")
+        lines = [line for line in text.splitlines() if line.strip()]
+        if not lines:
+            return None
+        return lines[-1]
+
+    def _stderr_tail(self, stderr: bytes) -> str:
+        text = stderr.decode("utf-8", errors="replace").strip()
+        if not text:
+            return ""
+        return text[-_ERROR_TAIL_SIZE:]

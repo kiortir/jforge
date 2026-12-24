@@ -65,13 +65,18 @@ class _PluginSet:
 def _find_manifest_path(tpl_path: Path) -> Path | None:
     """Locate the manifest the same way :class:`ProjectTemplate` does.
 
+    The ``exists()`` check (not ``is_file()``) deliberately mirrors
+    ``ProjectTemplate._find_manifest`` so both sites always agree on
+    whether a manifest is present - even for a pathological directory
+    named ``manifest.yml``, which the loader then reports its own way.
+
     ``None`` means the template root carries no manifest at all, hence no
     plugins: the runner degenerates to a no-op without touching the
     trust store or the runtime.
     """
     for name in MANIFEST_NAMES:
         candidate = tpl_path / name
-        if candidate.is_file():
+        if candidate.exists():
             return candidate
     return None
 

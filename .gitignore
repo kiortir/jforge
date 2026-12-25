@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Import Linter graph cache (created by standalone lint-imports)
+.importlinter_cache/
+

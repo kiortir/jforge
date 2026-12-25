@@ -33,8 +33,28 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.18",
     "pytest>=9.1.1",
 ]
 
 [tool.pytest.ini_options]
 markers = ["network: tests requiring network access"]
+
+[tool.importlinter]
+root_packages = ["jforge"]
+
+[[tool.importlinter.contracts]]
+name = "Layered architecture per docs/architecture/overview.md"
+type = "layers"
+layers = [
+    "jforge.main",
+    "jforge.cli",
+    "jforge.service",
+    "jforge.plugins",
+    "jforge.repository",
+    "jforge.template",
+    "jforge.config | jforge.git",
+    "jforge.dto",
+    "jforge.enums | jforge.exceptions | jforge.logger",
+]
+

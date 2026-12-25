@@ -24,6 +24,7 @@ For development on jforge, use the project environment instead:
 uv sync                 # install dependencies
 uv run jforge --help    # run the CLI from the project environment
 uv run pytest           # run tests
+uv run lint-imports     # check architecture contracts (runs in pytest too)
 ```
 
 ## Registering template repositories

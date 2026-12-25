@@ -29,7 +29,8 @@ or git remotes), then generates a project from a chosen template.
 uv run jforge                  # run the CLI
 uv run python -m jforge.main   # run via module entry point
 uvx --from . jforge            # run without installing into the project environment
-uv run pytest                  # run tests
+uv run pytest                  # run tests, incl. import-linter architecture contracts
+uv run lint-imports            # check architecture contracts only
 uv sync                        # install dependencies
 ```
 
@@ -85,7 +86,8 @@ See `docs/architecture/overview.md` for responsibilities and dependency rules.
   its own file and re-exported from `__init__.py`. Re-raise low-level errors
   with `from`.
 - **Tests mirror `src/`.** Unit tests under `tests/` replicate the package
-  structure; run `uv run pytest` before considering work done.
+  structure; run `uv run pytest` before considering work done. The suite
+  includes the architecture contract check (tests/test_architecture/).
 - **Commits follow Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`,
   `chore:`, `refactor:`), matching existing history.
 - **Don't commit secrets.** Credentials live only in the system keyring.

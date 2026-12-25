@@ -26,6 +26,11 @@ depend on nothing domain-specific. Upper layers may depend on lower layers and
 on foundations. Foundations must never import from `cli`, `service`,
 `repository`, `template`, or `plugins`.
 
+The layering is enforced by an import-linter `layers` contract in
+`pyproject.toml` (`[tool.importlinter]`), checked by
+`tests/test_architecture/test_import_contracts.py` as part of the pytest
+suite; `uv run lint-imports` checks it standalone.
+
 ## Module responsibilities
 
 | Package | Responsibility |

@@ -33,7 +33,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "import-linter>=2.18",
+    "import-linter>=2.18,<3",
     "pytest>=9.1.1",
 ]
 

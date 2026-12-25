@@ -29,7 +29,10 @@ on foundations. Foundations must never import from `cli`, `service`,
 The layering is enforced by an import-linter `layers` contract in
 `pyproject.toml` (`[tool.importlinter]`), checked by
 `tests/test_architecture/test_import_contracts.py` as part of the pytest
-suite; `uv run lint-imports` checks it standalone.
+suite; `uv run lint-imports` checks it standalone. The contract is
+deliberately stricter than the diagram above: imports within one layer are
+also forbidden, and `dto` sits above `enums`/`exceptions`/`logger` because
+`dto` modules import them.
 
 ## Module responsibilities
 

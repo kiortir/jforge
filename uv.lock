@@ -376,7 +376,7 @@ provides-extras = ["maven"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "import-linter", specifier = ">=2.18" },
+    { name = "import-linter", specifier = ">=2.18,<3" },
     { name = "pytest", specifier = ">=9.1.1" },
 ]
 

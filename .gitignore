@@ -10,5 +10,5 @@ wheels/
 .venv
 
 # Import Linter graph cache (created by standalone lint-imports)
-.importlinter_cache/
+.import_linter_cache/
 

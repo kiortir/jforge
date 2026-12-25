@@ -23,7 +23,7 @@
 
 - Contract silently green because a violating import sits in a module outside the layers (e.g. `jforge/__init__.py`, root `main.py`) - pinned by the negative check in Task 1 (violation inside a listed container must fail).
 - Same-layer sibling import (e.g. `git -> config`) sneaking in as "not upward" - pinned by Task 1's negative check, which breaks the contract on exactly such a sibling import.
-- Stale `.importlinter_cache` masking a real violation in the pytest run - pinned by Task 2's test calling `lint_imports(cache_dir=None)` (caching disabled in tests; only standalone `lint-imports` caches).
+- Stale `.import_linter_cache` masking a real violation in the pytest run - pinned by Task 2's test calling `lint_imports(cache_dir=None)` (caching disabled in tests; only standalone `lint-imports` caches).
 - TYPE_CHECKING-only cross-layer imports - currently all `cli -> git` (downward, legal); the contract keeps them checked by default, Task 1's first run verifies green.
 
 ---
@@ -73,7 +73,7 @@ Add a new section at the end of the file:
 
 ```
 # Import Linter graph cache (created by standalone lint-imports)
-.importlinter_cache/
+.import_linter_cache/
 ```
 
 - [ ] **Step 4: Run the contract standalone**

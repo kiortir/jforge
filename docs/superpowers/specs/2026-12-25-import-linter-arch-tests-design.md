@@ -72,5 +72,5 @@ unchecked (non-exhaustive contract). TYPE_CHECKING imports stay checked
 
 - Test shape: `tests/test_architecture/test_import_contracts.py` calls
   `lint_imports(cache_dir=None)` (caching off for determinism); standalone
-  `lint-imports` caching writes `.importlinter_cache/`, gitignored.
+  `lint-imports` caching writes `.import_linter_cache/`, gitignored.
 - Docs sync: AGENTS.md common commands, README dev block, overview.md note.

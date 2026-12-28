@@ -11,7 +11,9 @@ A root `typer.Typer(name="jforge")` aggregates command groups:
   trust decisions).
 
 Commands are **thin**: they orchestrate prompts and services and contain no
-business logic.
+business logic. Collaborators (config, managers, services, the plugin
+runner) come from the composition root `cli/dependencies.py` - see
+[service.md](service.md).
 
 ## Commands (`cli/commands/`)
 

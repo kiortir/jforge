@@ -41,7 +41,7 @@ also forbidden, and `dto` sits above `enums`/`exceptions`/`logger` because
 | `main.py` | Builds the typer app and registers commands: the `repo` and `trust` groups and `create`. |
 | `cli/commands/` | Typer command implementations (`repo add`, `create`, `trust list/revoke`). Thin: orchestrate prompts + services, no business logic. |
 | `cli/prompts/` | Interactive `questionary` flows. Generic `Prompt[T]` ABC; one impl per interactive task. Also `ask_variables` - collects template variable values from `--set` presets, defaults, and interactive prompts (by declared `kind`); `ask_consent` - the plugin trust decision (remember / once / deny). |
-| `service/` | Application services that coordinate repositories/config. Owns business rules: `RepositoryManager` (add/remove/lookup, dedup) and `GenerationService` (template source resolution, variable specs, value resolution - computed then maven, rendering hand-off). |
+| `service/` | Application services that coordinate repositories/config. Owns business rules: `RepositoryManager` (add/remove/lookup, dedup) and `GenerationService` (template source resolution, variable specs, value resolution - computed then maven, rendering hand-off). See [service.md](service.md). |
 | `config/` | Managers that load/validate/persist user data to the platform data dir: `LocalConfigManager` (`config.json`) and `TrustManager` (`trust.json`). |
 | `repository/template/` | `TemplateRepository` ABC + per-provider implementations (`local`, `git`) + the `open_repository` factory that maps a `RepositoryMeta` to its provider. |
 | `template/` | `ProjectTemplate`, manifest loading (`ManifestLoader`), computed/maven value resolution, and jinja2 rendering (`render_template`). |

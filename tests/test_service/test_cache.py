@@ -98,6 +98,20 @@ def test_list_markerless_entry_shows_dash(tmp_path: Path) -> None:
     assert entries[0].branch is None
 
 
+def test_list_entries_ignores_junk_directory(tmp_path: Path) -> None:
+    url = "https://example.com/repo.git"
+    _ = _make_entry(tmp_path / "data", url, None)
+    junk = tmp_path / "data" / "git" / "not-a-uuid"
+    junk.mkdir()
+    _ = (junk / "junk.bin").write_bytes(b"junk")
+
+    entries = CacheManager(tmp_path / "data").list_entries()
+
+    assert len(entries) == 1
+    assert entries[0].id == git_cache_id(url)
+    assert junk.exists()  # listing never deletes anything
+
+
 def test_clean_all_removes_everything_and_returns_count(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     _ = _make_entry(data_dir, "https://example.com/a.git", None)
@@ -163,6 +177,22 @@ def test_clean_one_bare_url_cascades_default_and_branches(tmp_path: Path) -> Non
     assert not dev.exists()
     assert not main.exists()
     assert unrelated.exists()
+
+
+def test_clean_one_bare_url_cascade_spares_unrelated_markerless_entry(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    url = "https://example.com/repo.git"
+    default = _make_entry(data_dir, url, None)
+    # A markerless entry whose dir name is not uuid5(url): no marker match,
+    # no name match — the cascade must leave it alone.
+    markerless = data_dir / "git" / str(git_cache_id("https://example.com/orphan.git"))
+    markerless.mkdir(parents=True)
+    _ = (markerless / "junk.bin").write_bytes(b"junk")
+
+    assert CacheManager(data_dir).clean_one(url) == 1
+
+    assert not default.exists()  # branchless entry removed via the name match
+    assert markerless.exists()
 
 
 def test_clean_one_by_id_removes_markerless_entry(tmp_path: Path) -> None:

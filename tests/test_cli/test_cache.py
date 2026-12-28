@@ -78,3 +78,14 @@ def test_cache_clean_unknown_key_exits_1(data_dir: Path) -> None:
 
     assert result.exit_code == 1
     assert "Записи не найдены: nope" in result.output
+
+
+def test_cache_clean_empty_branch_fragment_exits_1(data_dir: Path) -> None:
+    url = "https://example.com/repo.git"
+    kept = _make_entry(data_dir, url, None)
+
+    result = CliRunner().invoke(app, ["cache", "clean", f"{url}#"])
+
+    assert result.exit_code == 1
+    assert f"Записи не найдены: {url}#" in result.output
+    assert kept.exists()  # a malformed key deletes nothing

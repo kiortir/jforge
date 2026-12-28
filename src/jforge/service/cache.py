@@ -117,7 +117,12 @@ class CacheManager:
     def _child_dirs(self) -> list[Path]:
         if not self._namespace.is_dir():
             return []
-        return sorted(path for path in self._namespace.iterdir() if path.is_dir())
+        # Skip stray non-UUID directories so listing never crashes on junk.
+        return sorted(
+            path
+            for path in self._namespace.iterdir()
+            if path.is_dir() and _parse_uuid(path.name) is not None
+        )
 
     def _build_entry(self, path: Path) -> CacheEntry:
         marker = read_marker(path)

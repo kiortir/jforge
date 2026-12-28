@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from jforge.dto.template.manifest import TemplateManifest
 from jforge.exceptions.manifest import (
-    IllegalManifestExtension,
+    IllegalManifestExtensionException,
     InvalidManifestException,
     MultipleManifestException,
     NoManifestException,
@@ -44,7 +44,7 @@ class ProjectTemplate:
         try:
             parser = ManifestLoader(manifest_path)
         except NoParserFound as exc:
-            raise IllegalManifestExtension() from exc
+            raise IllegalManifestExtensionException() from exc
 
         try:
             manifest_data = parser.parse()

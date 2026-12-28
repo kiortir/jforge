@@ -258,13 +258,13 @@ def test_manifest_exceptions_have_russian_messages():
     from pathlib import Path
 
     from jforge.exceptions.manifest import (
-        IllegalManifestExtension,
+        IllegalManifestExtensionException,
         InvalidManifestException,
         NoManifestException,
     )
 
     assert "manifest" in str(NoManifestException())
-    assert ".yml" in str(IllegalManifestExtension())
+    assert ".yml" in str(IllegalManifestExtensionException())
     assert "manifest.yml" in str(InvalidManifestException(Path("manifest.yml")))
 
 

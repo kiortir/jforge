@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 import jforge.cli.commands.create as create_module
 from jforge.exceptions.manifest import (
-    IllegalManifestExtension,
+    IllegalManifestExtensionException,
     InvalidManifestException,
     MultipleManifestException,
     NoManifestException,
@@ -730,8 +730,8 @@ _DOMAIN_EXCEPTION_CASES: tuple[_DomainExceptionCase, ...] = (
         False,
     ),
     (
-        "IllegalManifestExtension",
-        lambda: IllegalManifestExtension(),
+        "IllegalManifestExtensionException",
+        lambda: IllegalManifestExtensionException(),
         GenerationService,
         "get_variable_specs",
         False,

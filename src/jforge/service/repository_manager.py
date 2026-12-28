@@ -3,7 +3,10 @@ from uuid import UUID
 
 from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import RepositoryMeta
-from jforge.exceptions.repository import RepositoryAlreadyExists, RepositoryNotFound
+from jforge.exceptions.repository import (
+    RepositoryAlreadyExistsException,
+    RepositoryNotFoundException,
+)
 
 
 class RepositoryManager:
@@ -12,7 +15,7 @@ class RepositoryManager:
 
     def add(self, repo: RepositoryMeta) -> None:
         if self.exists(repo.identity):
-            raise RepositoryAlreadyExists(...)
+            raise RepositoryAlreadyExistsException(...)
         self._repositories.append(repo)
         self._save()
 
@@ -23,7 +26,7 @@ class RepositoryManager:
                 self._save()
                 return
 
-        raise RepositoryNotFound(repo_id)
+        raise RepositoryNotFoundException(repo_id)
 
     def get_list(self) -> tuple[RepositoryMeta, ...]:
         return tuple(self.config_manager.config.repositories)
@@ -33,7 +36,7 @@ class RepositoryManager:
             if repo.id == repo_id:
                 return repo
 
-        raise RepositoryNotFound(repo_id)
+        raise RepositoryNotFoundException(repo_id)
 
     def exists(self, identity: tuple[Any, ...]) -> bool:
         return any(repo.identity == identity for repo in self._repositories)

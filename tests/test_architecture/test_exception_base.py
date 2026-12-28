@@ -34,31 +34,58 @@ def _defined_exceptions(module_name: str) -> dict[str, type[BaseException]]:
     }
 
 
-def _walk_defined_exceptions() -> dict[str, type[BaseException]]:
-    found: dict[str, type[BaseException]] = {}
-    for module_name in _exception_modules():
-        for name, cls in _defined_exceptions(module_name).items():
-            found[f"{module_name}.{name}"] = cls
-    return found
+def _walk_defined_exceptions() -> dict[str, dict[str, type[BaseException]]]:
+    return {
+        module_name: _defined_exceptions(module_name) for module_name in _exception_modules()
+    }
 
 
 def test_package_walk_finds_domain_exceptions() -> None:
     """The walk must actually see the package's exceptions (guards the walker)."""
-    found = _walk_defined_exceptions()
-    assert len(found) >= 30
+    total = sum(len(classes) for classes in _walk_defined_exceptions().values())
+    assert total >= 30
 
 
 def test_every_domain_exception_inherits_root_base() -> None:
-    for qualified_name, cls in _walk_defined_exceptions().items():
-        assert issubclass(cls, JForgeException), f"{qualified_name} must inherit JForgeException"
+    for module_name, classes in _walk_defined_exceptions().items():
+        for name, cls in classes.items():
+            assert issubclass(cls, JForgeException), (
+                f"{module_name}.{name} must inherit JForgeException"
+            )
 
 
 def test_no_domain_exception_uses_foreign_base() -> None:
-    for qualified_name, cls in _walk_defined_exceptions().items():
-        if cls is JForgeException:
-            continue  # the root base itself inherits builtins.Exception by design
-        for base in cls.__bases__:
-            assert base.__module__.startswith("jforge."), (
-                f"{qualified_name} must not inherit foreign base {base.__name__} "
-                f"(from {base.__module__})"
+    for module_name, classes in _walk_defined_exceptions().items():
+        for name, cls in classes.items():
+            if cls is JForgeException:
+                continue  # the root base itself inherits builtins.Exception by design
+            for base in cls.__bases__:
+                assert base.__module__.startswith("jforge."), (
+                    f"{module_name}.{name} must not inherit foreign base {base.__name__} "
+                    f"(from {base.__module__})"
+                )
+
+
+def test_every_exception_name_carries_suffix() -> None:
+    """Conventions: exception classes end with ``Exception`` (and their modules match)."""
+    for module_name, classes in _walk_defined_exceptions().items():
+        for name, cls in classes.items():
+            if cls is JForgeException:
+                continue
+            assert cls.__name__.endswith("Exception"), (
+                f"{module_name}.{name} must end with the 'Exception' suffix"
             )
+            module_leaf = module_name.rsplit(".", 1)[-1]
+            assert module_leaf == _snake_case(cls.__name__), (
+                f"module leaf '{module_leaf}' must match class name '{cls.__name__}' "
+                "in snake_case"
+            )
+
+
+def _snake_case(class_name: str) -> str:
+    result: list[str] = []
+    for index, char in enumerate(class_name):
+        if char.isupper() and index > 0 and not class_name[index - 1].isupper():
+            result.append("_")
+        result.append(char.lower())
+    return "".join(result)

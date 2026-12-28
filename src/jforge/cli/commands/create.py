@@ -12,7 +12,7 @@ from jforge.config.local_config import LocalConfigManager
 from jforge.config.trust import TrustManager
 from jforge.dto.config.repository import RepositoryMeta
 from jforge.exceptions.manifest import (
-    IllegalManifestExtension,
+    IllegalManifestExtensionException,
     InvalidManifestException,
     MultipleManifestException,
     NoManifestException,
@@ -59,7 +59,7 @@ _DOMAIN_EXCEPTIONS = (
     NoManifestException,
     MultipleManifestException,
     InvalidManifestException,
-    IllegalManifestExtension,
+    IllegalManifestExtensionException,
     InvalidTemplateSourceException,
     DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,

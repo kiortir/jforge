@@ -15,3 +15,8 @@ wheels/
 # Superpowers plan-execution scratch (ledgers, briefs)
 .superpowers/
 
+# Coverage artifacts (pytest-cov, opt-in)
+.coverage
+.coverage.*
+htmlcov/
+

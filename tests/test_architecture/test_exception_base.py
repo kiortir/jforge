@@ -35,9 +35,7 @@ def _defined_exceptions(module_name: str) -> dict[str, type[BaseException]]:
 
 
 def _walk_defined_exceptions() -> dict[str, dict[str, type[BaseException]]]:
-    return {
-        module_name: _defined_exceptions(module_name) for module_name in _exception_modules()
-    }
+    return {module_name: _defined_exceptions(module_name) for module_name in _exception_modules()}
 
 
 def test_package_walk_finds_domain_exceptions() -> None:
@@ -77,8 +75,7 @@ def test_every_exception_name_carries_suffix() -> None:
             )
             module_leaf = module_name.rsplit(".", 1)[-1]
             assert module_leaf == _snake_case(cls.__name__), (
-                f"module leaf '{module_leaf}' must match class name '{cls.__name__}' "
-                "in snake_case"
+                f"module leaf '{module_leaf}' must match class name '{cls.__name__}' in snake_case"
             )
 
 

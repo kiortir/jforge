@@ -46,6 +46,7 @@ dev = [
     "import-linter>=2.18,<3",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
+    "pytest-cov>=7.0",
     "ruff>=0.17.3",
     "ty>=0.0.94",
 ]
@@ -114,4 +115,12 @@ layers = [
 # Unknown wasmtime stubs make its calls noisy without typing value — same
 # policy as pyrightconfig.json "ignore" for this file.
 exclude = ["scripts/probe_wasi.py"]
+
+# Coverage is opt-in: plain `uv run pytest` stays fast;
+# `uv run pytest --cov` reports with the settings below.
+[tool.coverage.run]
+source = ["src/jforge"]
+
+[tool.coverage.report]
+show_missing = true
 

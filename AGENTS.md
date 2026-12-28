@@ -30,6 +30,7 @@ uv run jforge                  # run the CLI
 uv run python -m jforge.main   # run via module entry point
 uvx --from . jforge            # run without installing into the project environment
 uv run pytest                  # run tests, incl. import-linter architecture contracts
+uv run pytest --cov            # same, with a coverage report (opt-in)
 uv run lint-imports            # check architecture contracts only
 uv run ruff check .            # lint (append --fix for autofixes)
 uv run ruff format .           # formatting (single command, no config file)

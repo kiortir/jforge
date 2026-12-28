@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Lint (ruff check)
+        run: uv run ruff check .
+
+      - name: Format (ruff format --check)
+        run: uv run ruff format --check .
+
+      - name: Type check #1 (basedpyright)
+        run: uv run basedpyright
+
+      - name: Type check #2 (ty)
+        run: uv run ty check
+
+      - name: Architecture contracts (import-linter)
+        run: uv run lint-imports
+
+      - name: Tests (pytest, incl. architecture guard tests)
+        run: uv run pytest

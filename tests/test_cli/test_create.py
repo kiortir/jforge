@@ -51,7 +51,7 @@ class FakePath:
     """questionary.path stand-in resolving to a preset destination."""
 
     def __init__(self, dest: Path) -> None:
-        self._dest = dest
+        self._dest: Path = dest
 
     def ask(self) -> str:
         return str(self._dest)
@@ -66,7 +66,7 @@ def _accept_any_git_url(_url: str) -> bool:
 
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    def fake_user_data_dir(app_name: str) -> str:
+    def fake_user_data_dir(_app_name: str) -> str:
         return str(tmp_path / "data")
 
     monkeypatch.setattr("jforge.config.app_dirs.user_data_dir", fake_user_data_dir)
@@ -157,7 +157,7 @@ class ConsentStub:
     """Test double for the cli ``ask_consent`` callable."""
 
     def __init__(self, decision: str) -> None:
-        self.decision = decision
+        self.decision: str = decision
         self.calls: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
 
     def __call__(
@@ -184,7 +184,7 @@ class _InteractiveSys:
     """
 
     def __init__(self) -> None:
-        self.stdin = _InteractiveStdin()
+        self.stdin: _InteractiveStdin = _InteractiveStdin()
 
 
 _COMPUTE_PLUGIN = "\n".join(
@@ -291,6 +291,8 @@ def _post_plugin_template_files() -> dict[str, str]:
 
 
 def test_create_noninteractive_success(config_dir: Path, template: Path, tmp_path: Path) -> None:
+    del config_dir
+
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
         app,
@@ -345,6 +347,8 @@ def test_direct_creates_reuse_single_cache_entry_and_refresh(
 def test_create_var_with_default_not_asked(
     config_dir: Path, template: Path, tmp_path: Path
 ) -> None:
+    del config_dir
+
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
         app, ["create", "--template", str(template), str(dest), "--set", "service_name=svc"]
@@ -359,6 +363,8 @@ def test_create_missing_value_without_default_fails(
     make_bare_remote: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    del config_dir
+
     bare = _bare_template(
         tmp_path,
         make_bare_remote,
@@ -374,6 +380,8 @@ def test_create_missing_value_without_default_fails(
 
 
 def test_create_malformed_set_flag(config_dir: Path, template: Path, tmp_path: Path) -> None:
+    del config_dir
+
     result = CliRunner().invoke(
         app, ["create", "--template", str(template), str(tmp_path / "dest"), "--set", "noequals"]
     )
@@ -382,6 +390,8 @@ def test_create_malformed_set_flag(config_dir: Path, template: Path, tmp_path: P
 
 
 def test_create_unknown_set_variable(config_dir: Path, template: Path, tmp_path: Path) -> None:
+    del config_dir
+
     result = CliRunner().invoke(
         app, ["create", "--template", str(template), str(tmp_path / "dest"), "--set", "nope=1"]
     )
@@ -393,6 +403,8 @@ def test_create_unknown_set_variable(config_dir: Path, template: Path, tmp_path:
 def test_create_accepts_trust_flags(
     config_dir: Path, template: Path, tmp_path: Path, flag: str
 ) -> None:
+    del config_dir
+
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
         app,
@@ -417,6 +429,8 @@ def test_create_computed_and_render(
     make_bare_remote: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    del config_dir
+
     bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _computed_template_files())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
@@ -441,6 +455,8 @@ def test_create_maven_pinned_skips_network(
     make_bare_remote: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    del config_dir
+
     bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _maven_template_files())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
@@ -456,6 +472,8 @@ def test_create_when_evaluation_failure_reported(
     make_bare_remote: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    del config_dir
+
     bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _when_broken_template_files())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
@@ -473,6 +491,8 @@ def test_create_plugin_end_to_end(
     monkeypatch: pytest.MonkeyPatch,
     make_bare_remote: Callable[..., None],
 ) -> None:
+    del config_dir
+
     bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _compute_plugin_template_files())
     runtime = FakeRuntime()
 
@@ -502,6 +522,8 @@ def test_create_plugin_non_tty_aborts(
     make_bare_remote: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    del config_dir
+
     bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _compute_plugin_template_files())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
@@ -518,6 +540,8 @@ def test_post_hook_failure_keeps_project(
     monkeypatch: pytest.MonkeyPatch,
     make_bare_remote: Callable[..., None],
 ) -> None:
+    del config_dir
+
     bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _post_plugin_template_files())
 
     def fake_runtime() -> FakeRuntime:
@@ -564,13 +588,15 @@ def test_plugin_exception_is_echoed_and_exits_1(
     monkeypatch: pytest.MonkeyPatch,
     make_exception: Callable[[], Exception],
 ) -> None:
+    del config_dir
+
     exc = make_exception()
 
     class _RaisingRunner:
         def __init__(self, *args: object, **kwargs: object) -> None:
             pass
 
-        def run_pre_render(self, *args: object, **kwargs: object) -> NoReturn:
+        def run_pre_render(self, *_args: object, **_kwargs: object) -> NoReturn:
             raise exc
 
     monkeypatch.setattr(dependencies_module, "PluginRunner", _RaisingRunner)
@@ -592,11 +618,15 @@ def test_plugin_exception_is_echoed_and_exits_1(
 
 
 def test_create_template_argument_is_required(config_dir: Path, tmp_path: Path) -> None:
+    del config_dir
+
     result = CliRunner().invoke(app, ["create", str(tmp_path / "dest")])
     assert result.exit_code != 0
 
 
 def test_create_unresolvable_template_source(config_dir: Path, tmp_path: Path) -> None:
+    del config_dir
+
     result = CliRunner().invoke(
         app,
         ["create", "--template", str(tmp_path / "missing-template"), str(tmp_path / "dest")],
@@ -608,11 +638,13 @@ def test_create_unresolvable_template_source(config_dir: Path, tmp_path: Path) -
 def test_create_dest_prompt_when_dest_omitted(
     config_dir: Path, template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    del config_dir
+
     import questionary
 
     dest = tmp_path / "dest"
 
-    def fake_path(*args: object, **kwargs: object) -> FakePath:
+    def fake_path(*_args: object, **_kwargs: object) -> FakePath:
         return FakePath(dest)
 
     monkeypatch.setattr(questionary, "path", fake_path)
@@ -658,9 +690,12 @@ def test_create_constructs_app_dirs_once(
 def test_create_dest_prompt_cancelled(
     config_dir: Path, template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    del config_dir
+    del tmp_path
+
     import questionary
 
-    def raise_keyboard_interrupt(*args: object, **kwargs: object) -> NoReturn:
+    def raise_keyboard_interrupt(*_args: object, **_kwargs: object) -> NoReturn:
         raise KeyboardInterrupt()
 
     # service_name has no default, so --set is needed to reach the dest prompt.
@@ -675,7 +710,7 @@ def test_create_dest_prompt_cancelled(
 
 class _RaisingRepository:
     def __init__(self, exc: Exception) -> None:
-        self._exc = exc
+        self._exc: Exception = exc
 
     def __enter__(self) -> NoReturn:
         raise self._exc
@@ -833,16 +868,18 @@ def test_domain_exception_is_echoed_and_exits_1(
     attr: str,
     via_enter: bool,
 ) -> None:
+    del config_dir
+
     exc = make_exception()
     if via_enter:
 
-        def fake_open_repository(*args: object, **kwargs: object) -> _RaisingRepository:
+        def fake_open_repository(*_args: object, **_kwargs: object) -> _RaisingRepository:
             return _RaisingRepository(exc)
 
         monkeypatch.setattr(owner, attr, fake_open_repository)
     else:
 
-        def raiser(*args: object, **kwargs: object) -> NoReturn:
+        def raiser(*_args: object, **_kwargs: object) -> NoReturn:
             raise exc
 
         monkeypatch.setattr(owner, attr, raiser)

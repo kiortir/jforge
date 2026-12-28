@@ -43,7 +43,7 @@ def test_package_walk_finds_domain_exceptions() -> None:
     total = sum(len(classes) for classes in _walk_defined_exceptions().values())
     # Floor tracks the inventory (27 after the git-only slimming deleted four
     # repository exceptions); it guards the walker, not the exact count.
-    assert total >= 25
+    assert total >= 26
 
 
 def test_every_domain_exception_inherits_root_base() -> None:
@@ -98,4 +98,4 @@ def test_snake_case_handles_acronym_runs() -> None:
 
 
 def test_snake_case_keeps_plain_pascal_case() -> None:
-    assert _snake_case("RepositoryNotFoundException") == "repository_not_found_exception"
+    assert _snake_case("RepositoryCloneException") == "repository_clone_exception"

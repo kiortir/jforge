@@ -37,7 +37,6 @@ def _git_source_identity(url: str, branch: str | None) -> str:
 
 
 class GenerationService:
-
     def __init__(self, repository_manager: RepositoryManager):
         self.repository_manager = repository_manager
 

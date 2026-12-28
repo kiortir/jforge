@@ -8,7 +8,7 @@ from .exceptions import NoParserFound, ParsingException
 
 
 class ManifestLoader:
-    _PARSERS: typing.ClassVar[dict[str, typing.Callable]] = {
+    _PARSERS: typing.ClassVar[dict[str, typing.Callable[[str], typing.Any]]] = {
         ".json": json.loads,
         ".yaml": yaml.safe_load,
         ".yml": yaml.safe_load,

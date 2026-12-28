@@ -2,7 +2,6 @@ from abc import ABC, abstractmethod
 
 
 class Prompt[T](ABC):
-
     def ask_input(self, question):
         result = question.ask()
 

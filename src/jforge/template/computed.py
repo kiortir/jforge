@@ -26,9 +26,7 @@ _ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_ne
 _ENV.filters.update(SAFE_FILTERS)
 
 
-def resolve_computed(
-    specs: Sequence[TemplateVariable], values: TemplateValues
-) -> TemplateValues:
+def resolve_computed(specs: Sequence[TemplateVariable], values: TemplateValues) -> TemplateValues:
     """Resolve computed variables and return ``values`` extended with them.
 
     Computed expressions are rendered in topological order of their mutual
@@ -37,15 +35,16 @@ def resolve_computed(
     :raises ComputedCycleException: if computed expressions form a reference cycle.
     :raises ComputedRenderException: if an expression is undefined or fails to render.
     """
-    computed_specs = {spec.name: spec for spec in specs if spec.computed is not None}
+    computed = {spec.name: (spec, spec.computed) for spec in specs if spec.computed is not None}
     dependencies = {
-        name: _extract_references(spec.computed) & computed_specs.keys()
-        for name, spec in computed_specs.items()
+        name: _extract_references(expression) & computed.keys()
+        for name, (_, expression) in computed.items()
     }
 
     resolved = dict(values)
     for name in _topological_order(dependencies):
-        resolved[name] = _render_expression(computed_specs[name], resolved)
+        spec, expression = computed[name]
+        resolved[name] = _render_expression(spec, expression, resolved)
     return resolved
 
 
@@ -67,10 +66,9 @@ def _topological_order(dependencies: dict[str, set[str]]) -> list[str]:
         if name in visited:
             return
         if name in visiting:
-            cycle = visiting[visiting.index(name):] + [name]
+            cycle = visiting[visiting.index(name) :] + [name]
             raise ComputedCycleException(
-                "Циклическая зависимость между вычисляемыми переменными: "
-                + " -> ".join(cycle)
+                "Циклическая зависимость между вычисляемыми переменными: " + " -> ".join(cycle)
             )
         visiting.append(name)
         for reference in sorted(dependencies[name]):
@@ -84,9 +82,9 @@ def _topological_order(dependencies: dict[str, set[str]]) -> list[str]:
     return order
 
 
-def _render_expression(spec: TemplateVariable, values: TemplateValues) -> str:
+def _render_expression(spec: TemplateVariable, expression: str, values: TemplateValues) -> str:
     try:
-        return _ENV.from_string(spec.computed).render(**values)
+        return _ENV.from_string(expression).render(**values)
     except RENDER_ERRORS as exc:
         raise ComputedRenderException(
             f"Ошибка вычисления '{spec.name}': {exc_message(exc)}"

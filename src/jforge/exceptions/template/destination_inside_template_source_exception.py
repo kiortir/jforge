@@ -2,7 +2,6 @@ from pathlib import Path
 
 
 class DestinationInsideTemplateSourceException(Exception):
-
     def __init__(self, dest: Path, source: Path) -> None:
         self.dest = Path(dest)
         self.source = Path(source)

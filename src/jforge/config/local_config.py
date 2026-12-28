@@ -23,9 +23,7 @@ class LocalConfigManager:
 
     def _load_or_create(self) -> LocalConfig:
         if self._file.exists():
-            return LocalConfig.model_validate_json(
-                self._file.read_text(encoding="utf-8")
-            )
+            return LocalConfig.model_validate_json(self._file.read_text(encoding="utf-8"))
         return self._create_defaults()
 
     def _create_defaults(self) -> LocalConfig:

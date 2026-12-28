@@ -20,9 +20,11 @@ class CredentialsCollector:
 
     @classmethod
     def default(cls) -> "CredentialsCollector":
-        return cls([
-            NoAuthStrategy(),
-            PoolStrategy(),
-            SshScanStrategy(),
-            TokenPromptStrategy(),
-        ])
+        return cls(
+            [
+                NoAuthStrategy(),
+                PoolStrategy(),
+                SshScanStrategy(),
+                TokenPromptStrategy(),
+            ]
+        )

@@ -12,7 +12,6 @@ from .._abc import Prompt
 
 
 class GitRepositoryPrompt(Prompt[GitRepositoryMeta]):
-
     def __init__(
         self,
         git_client: GitClient | None = None,
@@ -53,8 +52,7 @@ class GitRepositoryPrompt(Prompt[GitRepositoryMeta]):
         return tuple(
             meta.auth.ssh_key_path
             for meta in self.config_manager.config.repositories
-            if isinstance(meta, GitRepositoryMeta)
-            and isinstance(meta.auth, SshCredentials)
+            if isinstance(meta, GitRepositoryMeta) and isinstance(meta.auth, SshCredentials)
         )
 
     def _validate_git_url(self, value: str) -> bool | str:

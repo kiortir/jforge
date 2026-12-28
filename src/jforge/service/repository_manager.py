@@ -1,12 +1,12 @@
+from typing import Any
 from uuid import UUID
 
 from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import RepositoryMeta
-from jforge.exceptions.repository import RepositoryNotFound, RepositoryAlreadyExists
+from jforge.exceptions.repository import RepositoryAlreadyExists, RepositoryNotFound
 
 
 class RepositoryManager:
-
     def __init__(self, config_manager: LocalConfigManager):
         self.config_manager = config_manager
 
@@ -35,7 +35,7 @@ class RepositoryManager:
 
         raise RepositoryNotFound(repo_id)
 
-    def exists(self, identity: tuple) -> bool:
+    def exists(self, identity: tuple[Any, ...]) -> bool:
         return any(repo.identity == identity for repo in self._repositories)
 
     def _save(self) -> None:

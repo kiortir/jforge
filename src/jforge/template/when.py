@@ -34,7 +34,8 @@ def filter_when(
     """
     active: list[TemplateVariable] = []
     for spec in specs:
-        if spec.when is None or _evaluate(spec, values):
+        when = spec.when
+        if when is None or _evaluate(spec, when, values):
             active.append(spec)
         elif spec.name in values:
             raise WhenExcludedVariablePresetException(
@@ -44,11 +45,11 @@ def filter_when(
     return active
 
 
-def _evaluate(spec: TemplateVariable, values: TemplateValues) -> bool:
+def _evaluate(spec: TemplateVariable, expression: str, values: TemplateValues) -> bool:
     try:
-        return bool(_ENV.compile_expression(spec.when)(**values))
+        return bool(_ENV.compile_expression(expression)(**values))
     except RENDER_ERRORS as exc:
         raise WhenEvaluationException(
-            f"Ошибка вычисления условия when переменной '{spec.name}' ({spec.when}): "
+            f"Ошибка вычисления условия when переменной '{spec.name}' ({expression}): "
             f"{exc_message(exc)}"
         ) from exc

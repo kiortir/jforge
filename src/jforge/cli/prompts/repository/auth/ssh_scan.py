@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pygit2 import GitError
 
 from jforge.dto.config.repository import SshCredentials
@@ -20,9 +22,9 @@ class SshScanStrategy(AuthStrategy):
             return AcquiredAuth(credentials=creds, ref=creds)
         return None
 
-    def _candidates(self, ctx: AuthContext) -> list:
+    def _candidates(self, ctx: AuthContext) -> list[Path]:
         seen: set[str] = set()
-        ordered = []
+        ordered: list[Path] = []
         for path in (*ctx.known_ssh_paths, *self._scan_paths(ctx)):
             key = str(path)
             if path.exists() and key not in seen:
@@ -30,8 +32,8 @@ class SshScanStrategy(AuthStrategy):
                 ordered.append(path)
         return ordered
 
-    def _scan_paths(self, ctx: AuthContext) -> list:
-        paths = []
+    def _scan_paths(self, ctx: AuthContext) -> list[Path]:
+        paths: list[Path] = []
         for directory in ctx.ssh_scan_dirs:
             for name in _SSH_KEY_NAMES:
                 paths.append(directory / name)

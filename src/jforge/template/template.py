@@ -4,12 +4,11 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from jforge.dto.template.manifest import TemplateManifest
-
 from jforge.exceptions.manifest import (
-    NoManifestException,
     IllegalManifestExtension,
     InvalidManifestException,
     MultipleManifestException,
+    NoManifestException,
 )
 
 from .utils.manifest_loader import ManifestLoader
@@ -31,7 +30,6 @@ def _format_validation_error(error: ValidationError) -> str:
 
 
 class ProjectTemplate:
-
     def __init__(self, path: Path):
         self.path = path
 
@@ -54,17 +52,11 @@ class ProjectTemplate:
         except ParsingException as exc:
             raise InvalidManifestException(manifest_path) from exc
         except ValidationError as exc:
-            raise InvalidManifestException(
-                manifest_path, _format_validation_error(exc)
-            ) from exc
+            raise InvalidManifestException(manifest_path, _format_validation_error(exc)) from exc
         return manifest
 
     def _find_manifest(self) -> Path:
-        manifest_files = [
-            path
-            for name in MANIFEST_NAMES
-            if (path := self.path / name).exists()
-        ]
+        manifest_files = [path for name in MANIFEST_NAMES if (path := self.path / name).exists()]
 
         if not manifest_files:
             raise NoManifestException()

@@ -30,14 +30,14 @@ from jforge.exceptions.plugins import (
 )
 from jforge.plugins.hash import hash_plugin_files
 from jforge.plugins.lint import lint_plugin
-from jforge.plugins.protocol import PROTOCOL_VERSION, OpRequest, OpResponse
+from jforge.plugins.protocol import PROTOCOL_VERSION, OpRequest, OpResponse, PluginOp
 from jforge.plugins.runtime import PluginRuntime
 from jforge.template.template import MANIFEST_NAMES, ProjectTemplate
 from jforge.template.types import TemplateValues
 
-_PRE_RENDER_OPS: tuple[str, ...] = ("compute", "before_render")
+_PRE_RENDER_OPS: tuple[PluginOp, PluginOp] = ("compute", "before_render")
 
-_POST_RENDER_OP = "after_generate"
+_POST_RENDER_OP: PluginOp = "after_generate"
 
 _PASSWORD_KIND = "password"
 
@@ -46,9 +46,7 @@ _FAIL_CLOSED_MESSAGE = (
     "запустите в терминале или передайте --trust"
 )
 
-_NO_TRUST_MESSAGE = (
-    "Получен флаг --no-trust: шаблон содержит исполняемый код, выполнение отменено"
-)
+_NO_TRUST_MESSAGE = "Получен флаг --no-trust: шаблон содержит исполняемый код, выполнение отменено"
 
 _CONSENT_DENIED_MESSAGE = (
     "Доверие к исполняемому коду шаблона не выдано: выполнение плагинов отменено"
@@ -87,11 +85,7 @@ def _public_payload(
 ) -> dict[str, str | list[str]]:
     """Values visible to plugins: password-kind values never leave the host."""
     kinds = {spec.name: spec.kind for spec in specs}
-    return {
-        key: value
-        for key, value in values.items()
-        if kinds.get(key) != _PASSWORD_KIND
-    }
+    return {key: value for key, value in values.items() if kinds.get(key) != _PASSWORD_KIND}
 
 
 def _capabilities(files: list[tuple[PluginSpec, Path]]) -> list[str]:
@@ -113,16 +107,10 @@ def _require_result(response: OpResponse, op: str) -> dict[str, str]:
     well-formed string map is a protocol violation instead.
     """
     if not response.ok:
-        raise PluginExecutionException(
-            response.error or f"Плагин завершился с ошибкой ({op})"
-        )
+        raise PluginExecutionException(response.error or f"Плагин завершился с ошибкой ({op})")
     result = response.result
-    if result is None or not all(
-        isinstance(value, str) for value in result.values()
-    ):
-        raise PluginProtocolException(
-            f"Плагин вернул некорректный результат операции '{op}'"
-        )
+    if result is None or not all(isinstance(value, str) for value in result.values()):
+        raise PluginProtocolException(f"Плагин вернул некорректный результат операции '{op}'")
     return result
 
 
@@ -283,9 +271,7 @@ class PluginRunner:
             self._granted.add(key)
             return
         if interactive and self._consent is not None:
-            decision = self._consent(
-                template_name, identity, plugin_files, capabilities
-            )
+            decision = self._consent(template_name, identity, plugin_files, capabilities)
             if decision in ("remember", "once"):
                 if decision == "remember":
                     self._trust_manager.remember(identity, plugin_hash)
@@ -303,7 +289,7 @@ class PluginRunner:
         self,
         spec: PluginSpec,
         plugin_path: Path,
-        op: str,
+        op: PluginOp,
         payload: dict[str, str | list[str]],
     ) -> OpResponse:
         """Run one op in the sandbox with a fresh per-op scratch dir."""

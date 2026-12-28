@@ -86,8 +86,7 @@ _DOMAIN_EXCEPTIONS = (
 )
 
 _NO_REGISTERED_MESSAGE = (
-    "Нет зарегистрированных репозиториев шаблонов. "
-    "Добавьте их командой: jforge repo add"
+    "Нет зарегистрированных репозиториев шаблонов. Добавьте их командой: jforge repo add"
 )
 
 
@@ -126,15 +125,9 @@ def _resolve_dest(dest: Path | None) -> Path:
 
 
 def create(
-    template: Annotated[
-        str | None, typer.Argument(help="Путь к шаблону или git URL")
-    ] = None,
-    dest: Annotated[
-        Path | None, typer.Argument(help="Папка нового проекта")
-    ] = None,
-    set_values: Annotated[
-        list[str] | None, typer.Option("--set", help="KEY=VALUE")
-    ] = None,
+    template: Annotated[str | None, typer.Argument(help="Путь к шаблону или git URL")] = None,
+    dest: Annotated[Path | None, typer.Argument(help="Папка нового проекта")] = None,
+    set_values: Annotated[list[str] | None, typer.Option("--set", help="KEY=VALUE")] = None,
     # Declared in Task 10; consumed by the plugin runner wiring (Task 13).
     trust: Annotated[
         bool | None,

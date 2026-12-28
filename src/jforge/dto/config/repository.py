@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 from uuid import UUID, uuid7
 
 from pydantic import BaseModel, Field, TypeAdapter
@@ -12,7 +12,10 @@ class TemplateRepositoryMeta(BaseModel):
     description: str = ""
 
     @property
-    def identity(self) -> tuple: ...
+    def identity(self) -> tuple[Any, ...]:
+        # ty rejects a bare `...` body with a non-None return type; concrete
+        # metas always override this, the base is never queried directly.
+        raise NotImplementedError
 
     @property
     def identity_string(self) -> str:
@@ -20,6 +23,7 @@ class TemplateRepositoryMeta(BaseModel):
 
 
 # --- runtime credentials (in-memory; carry the secret) ---
+
 
 class SshCredentials(BaseModel):
     auth_type: Literal["ssh"] = "ssh"
@@ -36,10 +40,11 @@ GitCredentials = Annotated[
     Union[SshCredentials, TokenCredentials], Field(discriminator="auth_type")
 ]
 
-GitCredentialsAdapter = TypeAdapter(GitCredentials)
+GitCredentialsAdapter: TypeAdapter[GitCredentials] = TypeAdapter(GitCredentials)
 
 
 # --- stored auth reference (NO secret; lives in Meta) ---
+
 
 class TokenAuthRef(BaseModel):
     auth_type: Literal["token"] = "token"
@@ -47,9 +52,7 @@ class TokenAuthRef(BaseModel):
 
 
 # SshCredentials doubles as its own stored ref (the path is not secret).
-GitAuthRef = Annotated[
-    Union[SshCredentials, TokenAuthRef], Field(discriminator="auth_type")
-]
+GitAuthRef = Annotated[Union[SshCredentials, TokenAuthRef], Field(discriminator="auth_type")]
 
 
 class GitRepositoryMeta(TemplateRepositoryMeta):
@@ -61,7 +64,7 @@ class GitRepositoryMeta(TemplateRepositoryMeta):
     auth: GitAuthRef | None = None
 
     @property
-    def identity(self) -> tuple:
+    def identity(self) -> tuple[RepositoryTypeEnum, str, str | None]:
         return (self.type, self.url, self.branch)
 
 
@@ -71,7 +74,7 @@ class LocalRepositoryMeta(TemplateRepositoryMeta):
     path: Path
 
     @property
-    def identity(self) -> tuple:
+    def identity(self) -> tuple[RepositoryTypeEnum, Path]:
         return (self.type, self.path.resolve())
 
 

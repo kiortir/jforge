@@ -15,12 +15,14 @@ from jforge.exceptions.plugins import PluginProtocolException
 
 PROTOCOL_VERSION = 1
 
+PluginOp = Literal["compute", "before_render", "after_generate"]
+
 
 class OpRequest(BaseModel):
     """One operation request sent to a plugin worker over stdin."""
 
     protocol_version: int
-    op: Literal["compute", "before_render", "after_generate"]
+    op: PluginOp
     name: str
     payload: dict[str, str | list[str]]
 

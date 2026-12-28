@@ -19,7 +19,6 @@ def _remove_readonly_and_retry(func, path, exc):
 
 
 class LocalTemplateRepository(TemplateRepository):
-
     def __init__(
         self,
         meta: LocalRepositoryMeta,

@@ -50,9 +50,7 @@ class GitClient:
             return None
 
         if isinstance(credentials, TokenCredentials):
-            return RemoteCallbacks(
-                credentials=UserPass(credentials.username, credentials.token)
-            )
+            return RemoteCallbacks(credentials=UserPass(credentials.username, credentials.token))
 
         if isinstance(credentials, SshCredentials):
             priv = str(credentials.ssh_key_path)

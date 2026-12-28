@@ -20,10 +20,7 @@ def list_trusted():
         typer.echo("Доверенных шаблонов нет")
         return
     for entry in entries:
-        typer.echo(
-            f"{entry.identity} — {entry.plugin_hash[:8]}"
-            f" (с {entry.created_at:%Y-%m-%d})"
-        )
+        typer.echo(f"{entry.identity} — {entry.plugin_hash[:8]} (с {entry.created_at:%Y-%m-%d})")
 
 
 @app.command()

@@ -27,7 +27,7 @@ REPOSITORY_PROMPTS: list[tuple[str, type[Prompt[TemplateRepositoryMeta]]]] = [
 
 
 def select_repository_prompt() -> Prompt[TemplateRepositoryMeta]:
-    prompt_cls: type[Prompt] = select(
+    prompt_cls: type[Prompt[TemplateRepositoryMeta]] = select(
         "Выберите тип репозитория",
         choices=[Choice(title=name, value=cls) for name, cls in REPOSITORY_PROMPTS],
         use_shortcuts=False,
@@ -39,9 +39,12 @@ def select_repository_prompt() -> Prompt[TemplateRepositoryMeta]:
     return prompt_cls()
 
 
-def select_repo() -> TemplateRepositoryMeta:
+def select_repo() -> RepositoryMeta:
     prompt = select_repository_prompt()
-    return prompt.ask()
+    meta = prompt.ask()
+    # Registered prompts produce only concrete metas storable in the config.
+    assert isinstance(meta, (GitRepositoryMeta, LocalRepositoryMeta))
+    return meta
 
 
 def _repository_title(meta: RepositoryMeta) -> str:

@@ -28,9 +28,7 @@ WASM_ASSET_URL = (
     "v3.14.9/python-3.14.9-wasi_sdk-24.zip"
 )
 
-WASM_ASSET_SHA256 = (
-    "162f1342b2a7f3a569a7bc6646ad662aecf527573db5af39c0510937160463ca"
-)
+WASM_ASSET_SHA256 = "162f1342b2a7f3a569a7bc6646ad662aecf527573db5af39c0510937160463ca"
 
 _DOWNLOAD_CHUNK_SIZE = 1 << 20
 
@@ -84,8 +82,7 @@ def _unpack(asset_bytes: bytes, cache_dir: Path) -> None:
         if not python_wasm.is_file():
             names = sorted(item.name for item in unpacked.iterdir())
             raise PluginExecutionException(
-                f"В скачанном окружении python.wasm отсутствует файл "
-                f"{_PYTHON_WASM_NAME}: {names}"
+                f"В скачанном окружении python.wasm отсутствует файл {_PYTHON_WASM_NAME}: {names}"
             )
         cache_dir.mkdir(parents=True, exist_ok=True)
         _remove_stale(cache_dir)
@@ -117,9 +114,9 @@ def ensure_python_wasm() -> Path:
     cache_dir = _cache_dir()
     python_wasm = cache_dir / _PYTHON_WASM_NAME
     marker = cache_dir / _MARKER_NAME
-    marker_matches = marker.is_file() and marker.read_text(
-        encoding="utf-8"
-    ).strip() == WASM_ASSET_SHA256
+    marker_matches = (
+        marker.is_file() and marker.read_text(encoding="utf-8").strip() == WASM_ASSET_SHA256
+    )
     if python_wasm.is_file() and marker_matches:
         return python_wasm
     asset_bytes = _download_and_verify(WASM_ASSET_URL, WASM_ASSET_SHA256)

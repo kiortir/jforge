@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 import pygit2
+from pygit2.enums import BranchType
 
 from jforge.dto.config.repository import GitCredentials, GitRepositoryMeta
 from jforge.exceptions.repository import (
@@ -18,7 +19,6 @@ from .._abc import TemplateRepository
 
 
 class GitTemplateRepository(TemplateRepository):
-
     def __init__(
         self,
         meta: GitRepositoryMeta,
@@ -96,7 +96,7 @@ class GitTemplateRepository(TemplateRepository):
     def _checkout_branch(self, cache_path: Path, branch: str) -> None:
         try:
             repo = pygit2.Repository(str(cache_path))
-            remote_branch = repo.lookup_branch(f"origin/{branch}", pygit2.GIT_BRANCH_REMOTE)
+            remote_branch = repo.lookup_branch(f"origin/{branch}", BranchType.REMOTE)
             if remote_branch is None:
                 # The branch is absent in the remote: stay on the current head.
                 logger.warning(
@@ -105,8 +105,8 @@ class GitTemplateRepository(TemplateRepository):
                     url=self.meta.url,
                 )
                 return
-            local_branch = repo.lookup_branch(branch, pygit2.GIT_BRANCH_LOCAL)
-            commit = remote_branch.peel()
+            local_branch = repo.lookup_branch(branch, BranchType.LOCAL)
+            commit = remote_branch.peel(pygit2.Commit)
             if local_branch is None:
                 local_branch = repo.branches.local.create(branch, commit)
             else:

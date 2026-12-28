@@ -19,6 +19,7 @@ from wasmtime import (
     Config,
     Engine,
     ExitTrap,
+    Func,
     Linker,
     Module,
     Store,
@@ -108,13 +109,9 @@ class PluginRuntime:
                 "это имя зарезервировано для воркера гостя"
             )
         if not plugin_path.is_file():
-            raise PluginExecutionException(
-                f"Файл плагина не найден: {plugin_path}"
-            )
+            raise PluginExecutionException(f"Файл плагина не найден: {plugin_path}")
         if not scratch.is_dir():
-            raise PluginExecutionException(
-                f"Каталог scratch плагина не найден: {scratch}"
-            )
+            raise PluginExecutionException(f"Каталог scratch плагина не найден: {scratch}")
         python_wasm = vendor.ensure_python_wasm()
         with tempfile.TemporaryDirectory(
             prefix="jforge-plugin-op-", ignore_cleanup_errors=True
@@ -176,6 +173,10 @@ class PluginRuntime:
             try:
                 instance = linker.instantiate(store, module)
                 start = instance.exports(store)["_start"]
+                if not isinstance(start, Func):
+                    raise TypeError(
+                        f"Экспорт '_start' гостя не является функцией: {type(start).__name__}"
+                    )
                 start(store)
             except Exception as error:  # noqa: BLE001 - reported, not swallowed
                 outcome.error = error
@@ -213,9 +214,7 @@ class PluginRuntime:
         finally:
             timer.cancel()
         if not outcome.done:
-            raise PluginExecutionException(
-                f"Плагин не завершился за {timeout} сек. и был прерван"
-            )
+            raise PluginExecutionException(f"Плагин не завершился за {timeout} сек. и был прерван")
         return outcome
 
     def _interpret(self, outcome: _GuestOutcome, timeout: float) -> OpResponse:

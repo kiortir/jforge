@@ -108,9 +108,7 @@ class _PluginLintVisitor(ast.NodeVisitor):
 
     def visit_Constant(self, node: ast.Constant) -> None:
         if isinstance(node.value, str) and _DUNDER_STRING_PATTERN.fullmatch(node.value):
-            self.violations.append(
-                (node.lineno, f"строковая константа '{node.value}'")
-            )
+            self.violations.append((node.lineno, f"строковая константа '{node.value}'"))
         self.generic_visit(node)
 
 
@@ -124,9 +122,7 @@ def lint_plugin(path: Path) -> None:
     try:
         source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
-        raise PluginLintException(
-            f"{path.name}: файл плагина не читается: {error}"
-        ) from error
+        raise PluginLintException(f"{path.name}: файл плагина не читается: {error}") from error
     try:
         tree = ast.parse(source)
     except SyntaxError as error:

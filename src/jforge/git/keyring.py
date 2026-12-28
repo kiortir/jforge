@@ -1,4 +1,5 @@
 import json
+from typing import Any
 from uuid import uuid7
 
 import keyring
@@ -36,8 +37,7 @@ class CredentialKeyring:
 
     def list_all(self) -> dict[str, GitCredentials]:
         return {
-            cid: GitCredentialsAdapter.validate_python(data)
-            for cid, data in self._load().items()
+            cid: GitCredentialsAdapter.validate_python(data) for cid, data in self._load().items()
         }
 
     def delete(self, credential_id: str) -> bool:
@@ -48,11 +48,11 @@ class CredentialKeyring:
         self._save(pool)
         return True
 
-    def _load(self) -> dict:
+    def _load(self) -> dict[str, Any]:
         raw = keyring.get_password(self._service, _POOL_KEY)
         if raw is None:
             return {}
         return json.loads(raw)
 
-    def _save(self, pool: dict) -> None:
+    def _save(self, pool: dict[str, Any]) -> None:
         keyring.set_password(self._service, _POOL_KEY, json.dumps(pool))

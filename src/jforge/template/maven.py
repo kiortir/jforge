@@ -3,6 +3,8 @@
 Maven variables declare a ``groupId:artifactId`` coordinate and a repository
 URL. The version is resolved from the repository's ``maven-metadata.xml``
 according to the declared ``channel`` and added to the collected values.
+All pending fetches run concurrently on worker threads over one shared
+``httpx.Client`` (which is safe for concurrent use).
 httpx is optional: it is imported lazily so the package works without the
 ``maven`` extra until a fetch is actually required.
 """
@@ -10,6 +12,7 @@ httpx is optional: it is imported lazily so the package works without the
 import types
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 from jforge.dto.template.manifest import TemplateVariable
@@ -17,8 +20,8 @@ from jforge.exceptions.template import (
     MavenExtraMissingException,
     MavenResolutionException,
 )
-from jforge.template.types import TemplateValues
 from jforge.logger import logger
+from jforge.template.types import TemplateValues
 
 if TYPE_CHECKING:
     import httpx
@@ -26,6 +29,8 @@ if TYPE_CHECKING:
 __all__ = ["resolve_maven"]
 
 _TIMEOUT_SECONDS = 10.0
+
+_MAX_CONCURRENT_FETCHES = 8
 
 _CHANNEL_TAGS = {"release": "release", "latest": "latest"}
 
@@ -38,29 +43,58 @@ def resolve_maven(
     """Resolve maven variables and return ``values`` extended with them.
 
     A maven spec whose ``name`` is already present in ``values`` counts as a
-    preset: its value is kept and no fetch is performed.
+    preset: its value is kept and no fetch is performed. Every pending spec is
+    validated before any request is sent; the metadata fetches then run
+    concurrently on worker threads over one shared ``httpx.Client``.
 
     :raises MavenExtraMissingException: if the httpx package is not installed.
     :raises MavenResolutionException: if the declared channel is unsupported,
         or the metadata cannot be fetched or parsed, or does not yield a
-        version for the declared channel.
+        version for the declared channel. When several specs fail, the first
+        failure in spec order is the one raised.
     """
     resolved = dict(values)
-    pending = [
-        spec for spec in specs if spec.type == "maven" and spec.name not in resolved
-    ]
+    pending = [spec for spec in specs if spec.type == "maven" and spec.name not in resolved]
     if not pending:
         return resolved
 
     httpx_module = _load_httpx()
+    plans = []
+    for spec in pending:
+        _check_channel(spec)
+        group, artifact_id = _split_coordinate(spec)
+        # The manifest validator requires repo and artifact for type=maven.
+        assert spec.repo is not None
+        plans.append((spec, _metadata_url(spec.repo, group, artifact_id)))
+
     with httpx_module.Client(timeout=_TIMEOUT_SECONDS, transport=transport) as client:
-        for spec in pending:
-            _check_channel(spec)
-            group, artifact_id = _split_coordinate(spec)
-            url = _metadata_url(spec.repo, group, artifact_id)
-            root = _fetch_metadata(httpx_module, client, spec.name, url)
-            resolved[spec.name] = _version_for_channel(spec, root)
+        with ThreadPoolExecutor(max_workers=min(len(plans), _MAX_CONCURRENT_FETCHES)) as executor:
+            futures = [
+                executor.submit(_fetch_and_extract, httpx_module, client, spec, url)
+                for spec, url in plans
+            ]
+            # Results are consumed in submission order so that when several
+            # fetches fail, the first failure in spec order is raised.
+            for (spec, _), future in zip(plans, futures):
+                resolved[spec.name] = future.result()
     return resolved
+
+
+def _fetch_and_extract(
+    httpx_module: types.ModuleType,
+    client: "httpx.Client",
+    spec: TemplateVariable,
+    url: str,
+) -> str:
+    """Fetch one spec's metadata document and extract its channel version.
+
+    Runs on a worker thread; ``httpx.Client`` is safe for concurrent use.
+
+    :raises MavenResolutionException: if the metadata cannot be fetched or
+        parsed, or does not yield a version for the declared channel.
+    """
+    root = _fetch_metadata(httpx_module, client, spec.name, url)
+    return _version_for_channel(spec, root)
 
 
 def _load_httpx() -> types.ModuleType:
@@ -71,9 +105,7 @@ def _load_httpx() -> types.ModuleType:
     try:
         import httpx
     except ImportError as exc:
-        raise MavenExtraMissingException(
-            "Установите extra: uv add jforge[maven]"
-        ) from exc
+        raise MavenExtraMissingException("Установите extra: uv add jforge[maven]") from exc
     return httpx
 
 
@@ -97,6 +129,7 @@ def _split_coordinate(spec: TemplateVariable) -> tuple[str, str]:
 
     :raises MavenResolutionException: if the coordinate is malformed.
     """
+    assert spec.artifact is not None
     parts = spec.artifact.split(":")
     if len(parts) != 2 or not all(parts):
         raise MavenResolutionException(
@@ -133,13 +166,11 @@ def _fetch_metadata(
         ValueError,
     ) as exc:
         raise MavenResolutionException(
-            f"Не удалось загрузить maven-metadata.xml для переменной '{name}' "
-            f"с {url}: {exc}"
+            f"Не удалось загрузить maven-metadata.xml для переменной '{name}' с {url}: {exc}"
         ) from exc
     except ET.ParseError as exc:
         raise MavenResolutionException(
-            f"Некорректный XML в maven-metadata.xml для переменной '{name}' "
-            f"с {url}: {exc}"
+            f"Некорректный XML в maven-metadata.xml для переменной '{name}' с {url}: {exc}"
         ) from exc
 
 
@@ -152,7 +183,10 @@ def _version_for_channel(spec: TemplateVariable, root: ET.Element) -> str:
     :raises MavenResolutionException: if the metadata does not contain the
         channel's version.
     """
-    tag = _CHANNEL_TAGS[spec.channel]
+    channel = spec.channel
+    # _check_channel rejected 'snapshot' and missing channels before the fetch.
+    assert channel is not None
+    tag = _CHANNEL_TAGS[channel]
     version = root.findtext(f"versioning/{tag}")
     if not version:
         raise MavenResolutionException(

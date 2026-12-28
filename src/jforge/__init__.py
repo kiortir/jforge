@@ -1,1 +1,1 @@
-from jforge.main import main
+from jforge.main import main as main

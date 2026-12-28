@@ -113,7 +113,7 @@ def stage_a() -> Path:
     lib = python_wasm.parent / "lib"
     lib_layout = sorted(p.name for p in lib.iterdir()) if lib.is_dir() else None
     lib_sub = sorted(p.name for p in (lib / "python3.14").iterdir())[:15] if lib_layout else None
-    print(f"=== A. asset ===")
+    print("=== A. asset ===")
     print(f"  ensure_python_wasm: {ms} ms -> {python_wasm}")
     print(f"  layout: {layout}; lib: {lib_layout}; lib/python3.14[:15]: {lib_sub}")
     print()
@@ -121,7 +121,7 @@ def stage_a() -> Path:
 
 
 def stage_b(engine: Engine, python_wasm: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory():
         python_dir = python_wasm.parent
         # B1: no PYTHONHOME - observe the default sys.path handling.
         ms, out, err, err_exc = run_guest(
@@ -215,7 +215,13 @@ def stage_e(engine: Engine, python_wasm: Path) -> None:
         epoch_deadline=1,
         increment_after=2.0,
     )
-    report("E epoch timeout (sleep 30, increment after 2s)", ms=ms, stdout=out, stderr=err, error=err_exc)
+    report(
+        "E epoch timeout (sleep 30, increment after 2s)",
+        ms=ms,
+        stdout=out,
+        stderr=err,
+        error=err_exc,
+    )
 
 
 def stage_f(engine: Engine, python_wasm: Path) -> None:
@@ -273,7 +279,13 @@ def stage_h(engine: Engine, python_wasm: Path) -> None:
         epoch_deadline=1,
         increment_after=2.0,
     )
-    report("H epoch timeout (cpu loop, increment after 2s)", ms=ms, stdout=out, stderr=err, error=err_exc)
+    report(
+        "H epoch timeout (cpu loop, increment after 2s)",
+        ms=ms,
+        stdout=out,
+        stderr=err,
+        error=err_exc,
+    )
 
 
 def main() -> None:

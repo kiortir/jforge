@@ -4,9 +4,12 @@ from jforge.dto.config.repository import (
     SshCredentials,
     TokenAuthRef,
 )
+from jforge.git.keyring import CredentialKeyring
 
 
-def resolve_credentials(auth, keyring) -> GitCredentials | None:
+def resolve_credentials(
+    auth: GitAuthRef | None, keyring: CredentialKeyring
+) -> GitCredentials | None:
     """Map a stored auth reference back to runtime credentials.
 
     SSH refs are their own credentials (the path is not secret); token refs are

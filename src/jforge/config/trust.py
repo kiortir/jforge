@@ -21,8 +21,7 @@ class TrustManager:
         # Unlike LocalConfigManager's live property this returns a defensive
         # copy on purpose: mutating the result must never touch persisted
         # state without an explicit remember/revoke call.
-        self._ensure_loaded()
-        return self._store.model_copy(deep=True)
+        return self._ensure_loaded().model_copy(deep=True)
 
     def _ensure_loaded(self) -> TrustStore:
         if self._store is None:
@@ -31,16 +30,12 @@ class TrustManager:
 
     def _load(self) -> TrustStore:
         if self._file.exists():
-            return TrustStore.model_validate_json(
-                self._file.read_text(encoding="utf-8")
-            )
+            return TrustStore.model_validate_json(self._file.read_text(encoding="utf-8"))
         return TrustStore()
 
     def _save(self) -> None:
         self._dir.mkdir(parents=True, exist_ok=True)
-        self._file.write_text(
-            self._ensure_loaded().model_dump_json(indent=2), encoding="utf-8"
-        )
+        self._file.write_text(self._ensure_loaded().model_dump_json(indent=2), encoding="utf-8")
 
     def is_trusted(self, identity: str, plugin_hash: str) -> bool:
         return any(
@@ -76,6 +71,4 @@ class TrustManager:
     def list_entries(self) -> list[TrustEntry]:
         # Copies the entries for the same intentional reason as `store`:
         # returned objects must never alias the manager's live state.
-        return [
-            entry.model_copy(deep=True) for entry in self._ensure_loaded().entries
-        ]
+        return [entry.model_copy(deep=True) for entry in self._ensure_loaded().entries]

@@ -46,9 +46,7 @@ def render_template(template_path: Path, dest: Path, values: TemplateValues) -> 
         raise DestinationNotEmptyException(dest)
 
     if dest.exists() and not dest.is_dir():
-        raise TemplateRenderException(
-            f"Не удалось создать папку {dest}: путь уже занят файлом"
-        )
+        raise TemplateRenderException(f"Не удалось создать папку {dest}: путь уже занят файлом")
 
     staging, created_ancestors = _create_staging_dir(dest)
     try:
@@ -107,9 +105,7 @@ def _move_into_place(staging: Path, dest: Path) -> None:
             dest.rmdir()
         staging.rename(dest)
     except OSError as exc:
-        raise TemplateRenderException(
-            f"Не удалось переместить проект в {dest}: {exc}"
-        ) from exc
+        raise TemplateRenderException(f"Не удалось переместить проект в {dest}: {exc}") from exc
 
 
 def _render_segment(segment: str, rel: Path, values: TemplateValues) -> list[str]:
@@ -145,15 +141,11 @@ def _render_file(
         _mkdir(target.parent, display.parent)
         target.write_bytes(payload)
     except OSError as exc:
-        raise TemplateRenderException(
-            f"Не удалось записать файл {display}: {exc}"
-        ) from exc
+        raise TemplateRenderException(f"Не удалось записать файл {display}: {exc}") from exc
 
 
 def _mkdir(target: Path, display: Path) -> None:
     try:
         target.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise TemplateRenderException(
-            f"Не удалось создать папку {display}: {exc}"
-        ) from exc
+        raise TemplateRenderException(f"Не удалось создать папку {display}: {exc}") from exc

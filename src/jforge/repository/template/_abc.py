@@ -4,7 +4,6 @@ from jforge.template.template import ProjectTemplate
 
 
 class TemplateRepository(ABC):
-
     @abstractmethod
     def __enter__(self) -> ProjectTemplate:
         raise NotImplementedError()

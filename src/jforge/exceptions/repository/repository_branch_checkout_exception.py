@@ -1,5 +1,4 @@
 class RepositoryBranchCheckoutException(RuntimeError):
-
     def __init__(self, branch: str, url: str) -> None:
         self.branch = branch
         self.url = url

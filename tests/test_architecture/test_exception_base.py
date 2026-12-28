@@ -82,7 +82,18 @@ def test_every_exception_name_carries_suffix() -> None:
 def _snake_case(class_name: str) -> str:
     result: list[str] = []
     for index, char in enumerate(class_name):
-        if char.isupper() and index > 0 and not class_name[index - 1].isupper():
+        prev = class_name[index - 1] if index > 0 else ""
+        nxt = class_name[index + 1] if index + 1 < len(class_name) else ""
+        starts_word = char.isupper() and (prev.islower() or (prev.isupper() and nxt.islower()))
+        if starts_word:
             result.append("_")
         result.append(char.lower())
     return "".join(result)
+
+
+def test_snake_case_handles_acronym_runs() -> None:
+    assert _snake_case("PluginURLException") == "plugin_url_exception"
+
+
+def test_snake_case_keeps_plain_pascal_case() -> None:
+    assert _snake_case("RepositoryNotFoundException") == "repository_not_found_exception"

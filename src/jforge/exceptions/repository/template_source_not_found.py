@@ -1,7 +1,9 @@
 from pathlib import Path
 
+from jforge.exceptions.base import JForgeException
 
-class TemplateSourceNotFoundException(RuntimeError):
+
+class TemplateSourceNotFoundException(JForgeException):
     def __init__(self, path: Path) -> None:
-        self.path = Path(path)
+        self.path: Path = Path(path)
         super().__init__(f"Исходная папка шаблона не найдена: {self.path}")

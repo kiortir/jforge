@@ -1,10 +1,12 @@
 from pathlib import Path
 
+from jforge.exceptions.base import JForgeException
 
-class InvalidManifestException(Exception):
+
+class InvalidManifestException(JForgeException):
     def __init__(self, manifest_path: Path, detail: str | None = None) -> None:
-        self.manifest_path = Path(manifest_path)
-        self.detail = detail
+        self.manifest_path: Path = Path(manifest_path)
+        self.detail: str | None = detail
         message = f"Некорректный файл манифеста: {self.manifest_path}"
         if detail:
             message = f"{message} — {detail}"

@@ -44,6 +44,12 @@ in the matching `docs/architecture/<domain>.md`.
   `repository/`).
 - One exception class per file; all re-exported from the domain `__init__.py`
   with an `__all__` tuple.
+- Every exception inherits `JForgeException` (the package root base in
+  `base.py`), never a bare builtin — enforced by
+  `tests/test_architecture/test_exception_base.py`.
+- Names end with the `Exception` suffix; the module file matches the class
+  name in `snake_case` (`RepositoryNotFoundException` in
+  `repository_not_found_exception.py`).
 - Re-raise underlying errors with `raise ... from exc`.
 - User-facing messages in Russian.
 

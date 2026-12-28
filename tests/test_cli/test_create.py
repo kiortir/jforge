@@ -617,7 +617,7 @@ def test_plugin_exception_is_echoed_and_exits_1(
     assert str(exc) in result.output
 
 
-def test_create_template_argument_is_required(config_dir: Path, tmp_path: Path) -> None:
+def test_create_template_option_is_required(config_dir: Path, tmp_path: Path) -> None:
     del config_dir
 
     result = CliRunner().invoke(app, ["create", str(tmp_path / "dest")])

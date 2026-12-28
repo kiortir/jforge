@@ -76,13 +76,13 @@ def test_resolve_non_url_raises(service: GenerationService) -> None:
 
 def test_resolve_invalid_raises(service: GenerationService, tmp_path: Path) -> None:
     with pytest.raises(InvalidTemplateSourceException):
-        service.resolve_template_meta(str(tmp_path / "missing"))
+        _ = service.resolve_template_meta(str(tmp_path / "missing"))
 
 
 def test_get_variable_specs(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
-    (root / "manifest.yml").write_text(
+    _ = (root / "manifest.yml").write_text(
         "meta:\n  name: t\nvariables:\n  - name: a\n    default: x\n", encoding="utf-8"
     )
     assert service.get_variable_specs(ProjectTemplate(root)) == [
@@ -119,14 +119,14 @@ def test_resolve_values_propagates_computed_cycle(service: GenerationService) ->
         TemplateVariable(name="b", computed="{{ a }}"),
     ]
     with pytest.raises(ComputedCycleException):
-        service.resolve_values(specs, {})
+        _ = service.resolve_values(specs, {})
 
 
 def test_generate_renders(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     (root / "src").mkdir()
-    (root / "src" / "hi.txt").write_text("Hello {{ name }}\n", encoding="utf-8")
+    _ = (root / "src" / "hi.txt").write_text("Hello {{ name }}\n", encoding="utf-8")
     dest = tmp_path / "dest"
     assert service.generate(root, {"name": "world"}, dest) == dest
     assert (dest / "hi.txt").read_text(encoding="utf-8") == "Hello world\n"
@@ -136,12 +136,12 @@ def test_generate_non_empty_dest_raises(service: GenerationService, tmp_path: Pa
     root = tmp_path / "tpl"
     root.mkdir()
     (root / "src").mkdir()
-    (root / "src" / "hi.txt").write_text("x", encoding="utf-8")
+    _ = (root / "src" / "hi.txt").write_text("x", encoding="utf-8")
     dest = tmp_path / "dest"
     dest.mkdir()
-    (dest / "old.txt").write_text("old", encoding="utf-8")
+    _ = (dest / "old.txt").write_text("old", encoding="utf-8")
     with pytest.raises(DestinationNotEmptyException):
-        service.generate(root, {}, dest)
+        _ = service.generate(root, {}, dest)
 
 
 def _gated_spec(selected: list[str]) -> list[TemplateVariable]:
@@ -166,7 +166,7 @@ def test_resolve_values_when_excluded_skips_maven(service: GenerationService) ->
 
 def test_resolve_values_preset_on_when_excluded_raises(service: GenerationService) -> None:
     with pytest.raises(WhenExcludedVariablePresetException):
-        service.resolve_values(_gated_spec([]), {"v": "1.0.0", "required_services": []})
+        _ = service.resolve_values(_gated_spec([]), {"v": "1.0.0", "required_services": []})
 
 
 def test_resolve_values_when_included_keeps_pinned_value(service: GenerationService) -> None:

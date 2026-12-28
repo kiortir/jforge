@@ -2,6 +2,8 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
+from types import TracebackType
+from typing import TypeIs, cast, override
 
 from jforge.dto.config.repository import GitRepositoryMeta
 from jforge.exceptions.repository import RepositoryCloneException
@@ -10,6 +12,14 @@ from jforge.logger import logger
 from jforge.template.template import ProjectTemplate
 
 from .._abc import TemplateRepository
+
+
+def _is_str_keyed_map(value: object) -> TypeIs[dict[str, object]]:
+    """Return whether ``value`` is a JSON object with string keys."""
+    if not isinstance(value, dict):
+        return False
+    entries = cast("dict[object, object]", value)
+    return all(isinstance(key, str) for key in entries)
 
 
 def marker_path(cache_path: Path) -> Path:
@@ -22,7 +32,7 @@ def write_marker(cache_path: Path, url: str, branch: str | None) -> None:
     path = marker_path(cache_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {"url": url, "branch": branch}
-    path.write_text(json.dumps(payload), encoding="utf-8")
+    _ = path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def read_marker(cache_path: Path) -> tuple[str, str | None] | None:
@@ -32,13 +42,12 @@ def read_marker(cache_path: Path) -> tuple[str, str | None] | None:
     """
     try:
         raw = marker_path(cache_path).read_text(encoding="utf-8")
-    except OSError, ValueError:
+        payload = cast("object", json.loads(raw))
+    except OSError:
         return None
-    try:
-        payload = json.loads(raw)
     except ValueError:
         return None
-    if not isinstance(payload, dict):
+    if not _is_str_keyed_map(payload):
         return None
     url = payload.get("url")
     branch = payload.get("branch")
@@ -57,21 +66,22 @@ class GitTemplateRepository(TemplateRepository):
         cache_namespace: str = "git",
         git_client: GitClient | None = None,
     ):
-        self.meta = meta
-        self.app_folder_path = app_folder_path
-        self.cache_namespace = cache_namespace
-        self._git_client = git_client if git_client is not None else GitClient()
+        self.meta: GitRepositoryMeta = meta
+        self.app_folder_path: Path = app_folder_path
+        self.cache_namespace: str = cache_namespace
+        self._git_client: GitClient = git_client if git_client is not None else GitClient()
         self._temp_path: Path | None = None
 
     @property
     def _cache_path(self) -> Path:
         return self.app_folder_path / self.cache_namespace / str(self.meta.id)
 
+    @override
     def __enter__(self) -> ProjectTemplate:
         self._refresh_cache()
         self._temp_path = Path(tempfile.mkdtemp())
         try:
-            shutil.copytree(
+            _ = shutil.copytree(
                 self._cache_path,
                 self._temp_path,
                 dirs_exist_ok=True,
@@ -127,7 +137,13 @@ class GitTemplateRepository(TemplateRepository):
         elif path.exists():
             path.unlink(missing_ok=True)
 
-    def __exit__(self, exc_type, exc, tb) -> None:
+    @override
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         if self._temp_path is not None:
             shutil.rmtree(self._temp_path, ignore_errors=True)
             self._temp_path = None

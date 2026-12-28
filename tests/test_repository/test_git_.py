@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -98,10 +98,10 @@ def test_cache_refresh_failure_logs_english_warning(
     with provider:
         pass
     client.refresh = Mock(side_effect=RuntimeError("network down"))
-    captured: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+    captured: list[tuple[str, dict[str, object]]] = []
 
-    def fake_warning(message: str, *args: Any, **kwargs: Any) -> None:
-        captured.append((message, args, kwargs))
+    def fake_warning(message: str, **kwargs: object) -> None:
+        captured.append((message, kwargs))
 
     monkeypatch.setattr(
         "jforge.repository.template.impl.git_.logger",
@@ -132,9 +132,10 @@ def test_missing_branch_is_hard_error(bare_remote: Path, tmp_path: Path) -> None
     meta = GitRepositoryMeta(url=str(bare_remote), branch="absent")
     data_dir = tmp_path / "data"
     cache = data_dir / "git" / str(meta.id)
-    with pytest.raises(RepositoryCloneException):
+    with pytest.raises(RepositoryCloneException) as excinfo:
         with GitTemplateRepository(meta, data_dir):
             pass
+    assert excinfo.value.detail
     assert not cache.exists()
 
 

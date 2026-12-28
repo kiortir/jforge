@@ -6,16 +6,18 @@ Read this first, then consult `docs/architecture/` before making changes.
 ## What is jforge
 
 `jforge` is a command-line tool for bootstrapping new projects from ready-made
-templates. A user registers one or more **template repositories** (local folders
-or git remotes), then generates a project from a chosen template.
+templates. A template source is a **git URL** (`url#branch` pins a branch);
+`jforge create --template <git-url>` clones it into a local cache and
+generates a project from it.
 
 ## Tech stack
 
 - **Language:** Python 3.14
 - **CLI:** typer (+ rich), interactive prompts via questionary
 - **Data models:** pydantic v2, pydantic-settings
-- **Git:** pygit2
-- **Secrets:** keyring (system credential store)
+- **Git:** the user's system `git` CLI (invoked via `subprocess`; authentication
+  is delegated to the user's git - credential helpers, ssh-agent, `.ssh/config`)
+- **Secrets:** none - jforge stores no credentials
 - **Paths:** platformdirs (OS-correct data dirs)
 - **Logging:** loguru
 - **Templating:** jinja2
@@ -44,20 +46,20 @@ uv sync                        # install dependencies
 
 ```
 src/jforge/
-├── main.py                # typer app, command registration (repo group, create)
+├── main.py                # typer app, command registration (cache, trust groups; create)
 ├── logger.py              # loguru logger re-export
 ├── cli/
-│   ├── commands/          # typer commands (repo, create)
-│   └── prompts/           # questionary prompts; generic Prompt[T] ABC,
-│                          #   repository prompts, ask_variables
-├── service/               # application services (RepositoryManager, GenerationService)
-├── config/                # config managers (LocalConfigManager)
-├── repository/template/   # TemplateRepository ABC + provider impls + open_repository factory
+│   ├── commands/          # typer commands (create, cache, trust)
+│   └── prompts/           # questionary prompts: ask_variables, ask_consent
+├── service/               # application services (GenerationService, CacheManager
+│                          #   + split_url_branch / git_cache_id helpers)
+├── config/                # AppDirs (platform data dir), TrustManager (trust.json)
+├── repository/template/   # TemplateRepository ABC + git provider + open_repository factory
 ├── template/              # ProjectTemplate, manifest loader, jinja2 renderer
-├── git/                   # GitClient, CredentialKeyring
-├── dto/                   # pydantic data models (config, template manifest)
+├── git/                   # GitClient (system git CLI via subprocess)
+├── dto/                   # pydantic data models (config: git repo meta, trust; template manifest)
 ├── enums/                 # StrEnums (repository type, ...)
-└── exceptions/            # domain-grouped exceptions (manifest, prompt, repository, template)
+└── exceptions/            # domain-grouped exceptions (manifest, prompt, plugins, repository, template)
 ```
 
 See `docs/architecture/overview.md` for responsibilities and dependency rules.
@@ -69,13 +71,14 @@ See `docs/architecture/overview.md` for responsibilities and dependency rules.
    [overview.md](docs/architecture/overview.md).
 2. **One template = one repository.** A repository is the unit of templating.
    See [repositories.md](docs/architecture/repositories.md).
-3. **Repository is an abstraction.** Providers (local, git) implement one
-   contract; new providers can be added without touching consumers.
+3. **Repository is an abstraction.** A single git provider implements the
+   `TemplateRepository` contract; new providers can be added without touching
+   consumers.
 4. **Metadata vs runtime are separate.** `*Meta` pydantic models describe stored
    config; `*Repository` classes are the runtime objects. See
    [conventions.md](docs/architecture/conventions.md).
 5. **DTOs are data-only.** No I/O, no side effects inside `dto/`. Validation via
-   pydantic; polymorphism via discriminated unions.
+   pydantic; constrained values via `Literal`/enum fields.
 6. **Resource lifecycle uses context managers.** `TemplateRepository` yields a
    `ProjectTemplate` through `__enter__` / `__exit__`.
 
@@ -105,4 +108,6 @@ See `docs/architecture/overview.md` for responsibilities and dependency rules.
   pre-commit hooks (`.pre-commit-config.yaml`).
 - **Commits follow Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`,
   `chore:`, `refactor:`), matching existing history.
-- **Don't commit secrets.** Credentials live only in the system keyring.
+- **Don't commit secrets.** jforge never stores credentials; authentication is
+  delegated to the user's system git (credential helpers, ssh-agent,
+  `.ssh/config`).

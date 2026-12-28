@@ -24,10 +24,7 @@ def test_duplicate_variable_names_rejected():
         TemplateManifest.model_validate(
             {"meta": {"name": "t"}, "variables": [{"name": "a"}, {"name": "a"}]}
         )
-    assert (
-        "Дублирующиеся имена переменных шаблона: a"
-        in exc_info.value.errors()[0]["msg"]
-    )
+    assert "Дублирующиеся имена переменных шаблона: a" in exc_info.value.errors()[0]["msg"]
 
 
 def test_duplicate_variable_names_reported_in_first_appearance_order():
@@ -43,10 +40,7 @@ def test_duplicate_variable_names_reported_in_first_appearance_order():
                 ],
             }
         )
-    assert (
-        "Дублирующиеся имена переменных шаблона: b, a"
-        in exc_info.value.errors()[0]["msg"]
-    )
+    assert "Дублирующиеся имена переменных шаблона: b, a" in exc_info.value.errors()[0]["msg"]
 
 
 def test_variable_optional_fields_default_to_none():
@@ -70,9 +64,7 @@ def test_computed_with_prompt_rejected():
         TemplateManifest.model_validate(
             {
                 "meta": {"name": "t"},
-                "variables": [
-                    {"name": "ts", "computed": "p", "prompt": "TS?", "default": "x"}
-                ],
+                "variables": [{"name": "ts", "computed": "p", "prompt": "TS?", "default": "x"}],
             }
         )
     assert "computed" in exc_info.value.errors()[0]["msg"]
@@ -197,10 +189,7 @@ def test_duplicate_names_still_rejected():
                 ],
             }
         )
-    assert (
-        "Дублирующиеся имена переменных шаблона: a"
-        in exc_info.value.errors()[0]["msg"]
-    )
+    assert "Дублирующиеся имена переменных шаблона: a" in exc_info.value.errors()[0]["msg"]
 
 
 def test_plugin_path_rejects_absolute_and_dotdot():
@@ -266,12 +255,13 @@ def test_channel_requires_type():
 
 
 def test_manifest_exceptions_have_russian_messages():
+    from pathlib import Path
+
     from jforge.exceptions.manifest import (
         IllegalManifestExtension,
         InvalidManifestException,
         NoManifestException,
     )
-    from pathlib import Path
 
     assert "manifest" in str(NoManifestException())
     assert ".yml" in str(IllegalManifestExtension())
@@ -284,13 +274,9 @@ def test_multiselect_requires_options():
 
 
 def test_multiselect_default_must_be_list_from_options():
-    with pytest.raises(
-        ValidationError, match="значение default должно быть списком из options"
-    ):
+    with pytest.raises(ValidationError, match="значение default должно быть списком из options"):
         TemplateVariable(name="s", kind="multiselect", options=["a"], default="a")
-    with pytest.raises(
-        ValidationError, match="значение default должно быть списком из options"
-    ):
+    with pytest.raises(ValidationError, match="значение default должно быть списком из options"):
         TemplateVariable(name="s", kind="multiselect", options=["a"], default=["a", "x"])
 
 

@@ -70,19 +70,19 @@ def _prepared_python_wasm() -> Path:
 
 
 @pytest.fixture
-def runtime():
+def runtime() -> PluginRuntime:
     return PluginRuntime()
 
 
 @pytest.fixture
-def plugin_path(tmp_path: Path):
+def plugin_path(tmp_path: Path) -> Path:
     path = tmp_path / "plugin.py"
     path.write_text(COMPUTE_PLUGIN, encoding="utf-8")
     return path
 
 
 @pytest.fixture
-def request_():
+def request_() -> OpRequest:
     return OpRequest(
         protocol_version=PROTOCOL_VERSION,
         op="compute",
@@ -92,28 +92,26 @@ def request_():
 
 
 @pytest.fixture
-def scratch_dir(tmp_path: Path):
+def scratch_dir(tmp_path: Path) -> Path:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     return scratch
 
 
 def test_compute_op_roundtrip_in_guest(
-    runtime, plugin_path, request_, scratch_dir
-):
+    runtime: PluginRuntime, plugin_path: Path, request_: OpRequest, scratch_dir: Path
+) -> None:
     _prepared_python_wasm()
 
-    response = runtime.run(
-        plugin_path, request_, scratch=scratch_dir, allow_network=False
-    )
+    response = runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
 
     assert response == OpResponse(ok=True, result={"x": "1"})
-    assert (
-        scratch_dir / "seen.txt"
-    ).read_text(encoding="utf-8") == "hello"
+    assert (scratch_dir / "seen.txt").read_text(encoding="utf-8") == "hello"
 
 
-def test_timeout_raises(runtime, tmp_path, request_, scratch_dir):
+def test_timeout_raises(
+    runtime: PluginRuntime, tmp_path: Path, request_: OpRequest, scratch_dir: Path
+) -> None:
     """Both timeout mechanisms must raise the same Russian error.
 
     The CPU-loop guest is interrupted by the epoch deadline (typed
@@ -128,23 +126,19 @@ def test_timeout_raises(runtime, tmp_path, request_, scratch_dir):
 
     for plugin in (cpu_loop, sleeping):
         with pytest.raises(PluginExecutionException) as excinfo:
-            runtime.run(
-                plugin, request_, scratch=scratch_dir, allow_network=False, timeout=2.0
-            )
+            runtime.run(plugin, request_, scratch=scratch_dir, allow_network=False, timeout=2.0)
 
         assert "2.0" in str(excinfo.value)
 
 
 def test_network_denied_without_capability(
-    runtime, tmp_path, request_, scratch_dir
-):
+    runtime: PluginRuntime, tmp_path: Path, request_: OpRequest, scratch_dir: Path
+) -> None:
     _prepared_python_wasm()
     plugin = tmp_path / "socketed.py"
     plugin.write_text(SOCKET_PLUGIN, encoding="utf-8")
 
-    response = runtime.run(
-        plugin, request_, scratch=scratch_dir, allow_network=False
-    )
+    response = runtime.run(plugin, request_, scratch=scratch_dir, allow_network=False)
 
     assert response.ok is False
     assert response.result is None
@@ -154,19 +148,17 @@ def test_network_denied_without_capability(
 
 @pytest.mark.network
 def test_network_allowed_with_capability(
-    runtime, plugin_path, request_, scratch_dir
-):
+    runtime: PluginRuntime, plugin_path: Path, request_: OpRequest, scratch_dir: Path
+) -> None:
     _prepared_python_wasm()
 
     with pytest.raises(PluginNetworkUnavailableException) as excinfo:
-        runtime.run(
-            plugin_path, request_, scratch=scratch_dir, allow_network=True
-        )
+        runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=True)
 
     assert "недоступн" in str(excinfo.value)
 
 
-def test_missing_asset_message(tmp_path, monkeypatch):
+def test_missing_asset_message(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cache_dir = tmp_path / "cache"
     missing_url = (tmp_path / "missing.zip").as_uri()
     monkeypatch.setattr(vendor, "_cache_dir", lambda: cache_dir)
@@ -179,7 +171,7 @@ def test_missing_asset_message(tmp_path, monkeypatch):
     assert str(missing_url) in str(excinfo.value)
 
 
-def test_worker_named_plugin_rejected(tmp_path, monkeypatch):
+def test_worker_named_plugin_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plugin = tmp_path / "worker.py"
     plugin.write_text("def compute(values, scratch):\n    return {}\n", encoding="utf-8")
 

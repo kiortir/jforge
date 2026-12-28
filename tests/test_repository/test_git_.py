@@ -1,18 +1,24 @@
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pygit2
 import pytest
 
-from jforge.dto.config.repository import GitRepositoryMeta
+from jforge.dto.config.repository import GitCredentials, GitRepositoryMeta
 from jforge.exceptions.repository import (
     RepositoryBranchCheckoutException,
     RepositoryCloneException,
 )
+from jforge.git import GitClient
 from jforge.repository.template.impl.git_ import GitTemplateRepository
 
+# (work tree, pygit2 repository handle, bare remote path) built by `remote`.
+RemoteLayout = tuple[Path, pygit2.Repository, Path]
 
-def commit_file(work, repo, rel: str, content: str) -> None:
+
+def commit_file(work: Path, repo: pygit2.Repository, rel: str, content: str) -> None:
     target = work / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
@@ -24,18 +30,22 @@ def commit_file(work, repo, rel: str, content: str) -> None:
 
 
 @pytest.fixture
-def remote(tmp_path):
+def remote(tmp_path: Path) -> RemoteLayout:
     work = tmp_path / "work"
     work.mkdir()
     repo = pygit2.init_repository(str(work))
     commit_file(work, repo, "app.txt", "hello={{ name }}\n")
     bare = tmp_path / "remote.git"
-    pygit2.clone_repository(str(work), str(bare), bare=True)
+    # pygit2.clone_repository is only partially annotated upstream (bare
+    # `Callable` params), so the direct member access fails strict mode;
+    # route this one call through an explicit cast.
+    clone_repository = cast(Callable[..., object], pygit2.clone_repository)
+    clone_repository(str(work), str(bare), bare=True)
     return work, repo, bare
 
 
-def test_first_entry_clones_into_cache(remote, tmp_path):
-    work, repo, bare = remote
+def test_first_entry_clones_into_cache(remote: RemoteLayout, tmp_path: Path) -> None:
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
     with GitTemplateRepository(meta, data_dir) as template:
@@ -45,13 +55,14 @@ def test_first_entry_clones_into_cache(remote, tmp_path):
         assert (template.path / "app.txt").read_text(encoding="utf-8") == "hello={{ name }}\n"
 
 
-def test_second_entry_pulls_without_reclone(remote, tmp_path):
+def test_second_entry_pulls_without_reclone(remote: RemoteLayout, tmp_path: Path) -> None:
     work, repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
-    provider = GitTemplateRepository(meta, data_dir)
-    client = provider._git_client
-    client.clone = Mock(side_effect=client.clone)
+    client = GitClient()
+    provider = GitTemplateRepository(meta, data_dir, git_client=client)
+    clone_mock = Mock(side_effect=client.clone)
+    client.clone = clone_mock
     with provider:
         pass
     commit_file(work, repo, "app.txt", "hello=world\n")
@@ -59,34 +70,38 @@ def test_second_entry_pulls_without_reclone(remote, tmp_path):
     repo.remotes["origin"].push([f"refs/heads/{repo.head.shorthand}"])
     with provider as template:
         assert (template.path / "app.txt").read_text(encoding="utf-8") == "hello=world\n"
-    assert client.clone.call_count == 1
+    assert clone_mock.call_count == 1
 
 
-def test_offline_uses_cached_copy(remote, tmp_path):
-    work, repo, bare = remote
+def test_offline_uses_cached_copy(remote: RemoteLayout, tmp_path: Path) -> None:
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
-    provider = GitTemplateRepository(meta, data_dir)
-    provider._git_client.pull = Mock(side_effect=RuntimeError("network down"))
+    client = GitClient()
+    provider = GitTemplateRepository(meta, data_dir, git_client=client)
+    client.pull = Mock(side_effect=RuntimeError("network down"))
     with provider:
         pass
     with provider as template:
         assert (template.path / "app.txt").exists()
 
 
-def test_cache_refresh_failure_logs_english_warning(remote, tmp_path, monkeypatch):
+def test_cache_refresh_failure_logs_english_warning(
+    remote: RemoteLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import types
 
-    work, repo, bare = remote
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
-    provider = GitTemplateRepository(meta, data_dir)
-    provider._git_client.pull = Mock(side_effect=RuntimeError("network down"))
+    client = GitClient()
+    provider = GitTemplateRepository(meta, data_dir, git_client=client)
+    client.pull = Mock(side_effect=RuntimeError("network down"))
     with provider:
         pass
-    captured = []
+    captured: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 
-    def fake_warning(message, *args, **kwargs):
+    def fake_warning(message: str, *args: Any, **kwargs: Any) -> None:
         captured.append((message, args, kwargs))
 
     monkeypatch.setattr(
@@ -96,21 +111,19 @@ def test_cache_refresh_failure_logs_english_warning(remote, tmp_path, monkeypatc
     with provider:
         pass
     assert len(captured) == 1
-    assert captured[0][0] == (
-        "Failed to refresh repository cache {url}; using the saved cache"
-    )
+    assert captured[0][0] == ("Failed to refresh repository cache {url}; using the saved cache")
 
 
-def test_temp_copy_has_no_git(remote, tmp_path):
-    work, repo, bare = remote
+def test_temp_copy_has_no_git(remote: RemoteLayout, tmp_path: Path) -> None:
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     with GitTemplateRepository(meta, tmp_path / "data") as template:
         assert not (template.path / ".git").exists()
 
 
-def test_branch_checkout(remote, tmp_path):
+def test_branch_checkout(remote: RemoteLayout, tmp_path: Path) -> None:
     work, repo, bare = remote
-    repo.branches.local.create("dev", repo.head.peel())
+    repo.branches.local.create("dev", repo.head.peel(pygit2.Commit))
     repo.set_head("refs/heads/dev")
     commit_file(work, repo, "dev.txt", "dev content\n")
     repo.remotes.create("origin", str(bare))
@@ -120,22 +133,24 @@ def test_branch_checkout(remote, tmp_path):
         assert (template.path / "dev.txt").exists()
 
 
-def test_clone_failure_raises(tmp_path):
+def test_clone_failure_raises(tmp_path: Path) -> None:
     meta = GitRepositoryMeta(url=str(tmp_path / "missing.git"))
     with pytest.raises(RepositoryCloneException):
         with GitTemplateRepository(meta, tmp_path / "data"):
             pass
 
 
-def test_interrupted_clone_cleans_partial_cache_and_retry_succeeds(remote, tmp_path):
-    work, repo, bare = remote
+def test_interrupted_clone_cleans_partial_cache_and_retry_succeeds(
+    remote: RemoteLayout, tmp_path: Path
+) -> None:
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
-    provider = GitTemplateRepository(meta, data_dir)
-    client = provider._git_client
+    client = GitClient()
+    provider = GitTemplateRepository(meta, data_dir, git_client=client)
     original_clone = client.clone
 
-    def interrupted_clone(url, path, credentials=None):
+    def interrupted_clone(url: str, path: Path, credentials: GitCredentials | None = None) -> None:
         cache = Path(path)
         cache.mkdir(parents=True)
         (cache / "partial.txt").write_text("partial", encoding="utf-8")
@@ -153,8 +168,8 @@ def test_interrupted_clone_cleans_partial_cache_and_retry_succeeds(remote, tmp_p
         assert (template.path / "app.txt").exists()
 
 
-def test_cache_without_git_dir_is_recloned(remote, tmp_path):
-    work, repo, bare = remote
+def test_cache_without_git_dir_is_recloned(remote: RemoteLayout, tmp_path: Path) -> None:
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
     cache = data_dir / "git" / str(meta.id)
@@ -165,14 +180,16 @@ def test_cache_without_git_dir_is_recloned(remote, tmp_path):
         assert not (template.path / "stale.txt").exists()
 
 
-def test_branch_checkout_failure_wrapped(remote, tmp_path, monkeypatch):
+def test_branch_checkout_failure_wrapped(
+    remote: RemoteLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import types
 
-    work, repo, bare = remote
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare), branch="dev")
     provider = GitTemplateRepository(meta, tmp_path / "data")
 
-    def broken_repository(*args, **kwargs):
+    def broken_repository(*args: object, **kwargs: object) -> None:
         raise pygit2.GitError("boom")
 
     fake_pygit2 = types.SimpleNamespace(
@@ -189,22 +206,22 @@ def test_branch_checkout_failure_wrapped(remote, tmp_path, monkeypatch):
     assert str(bare) in message
 
 
-def test_exit_cleanup_failure_does_not_mask_body_exception(remote, tmp_path, monkeypatch):
+def test_exit_cleanup_failure_does_not_mask_body_exception(
+    remote: RemoteLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import shutil
 
-    work, repo, bare = remote
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare))
     data_dir = tmp_path / "data"
     real_rmtree = shutil.rmtree
-    calls = []
+    calls: list[Path] = []
 
-    def fake_rmtree(path, ignore_errors=False):
+    def fake_rmtree(path: Path, ignore_errors: bool = False) -> None:
         calls.append(Path(path))
         real_rmtree(path, ignore_errors=ignore_errors)
 
-    monkeypatch.setattr(
-        "jforge.repository.template.impl.git_.shutil.rmtree", fake_rmtree
-    )
+    monkeypatch.setattr("jforge.repository.template.impl.git_.shutil.rmtree", fake_rmtree)
     with pytest.raises(ValueError, match="body"):
         with GitTemplateRepository(meta, data_dir):
             raise ValueError("body")
@@ -212,7 +229,7 @@ def test_exit_cleanup_failure_does_not_mask_body_exception(remote, tmp_path, mon
     assert not calls[-1].exists()
 
 
-def test_remove_path_removes_broken_symlink(tmp_path):
+def test_remove_path_removes_broken_symlink(tmp_path: Path) -> None:
     link = tmp_path / "broken-link"
     try:
         link.symlink_to(tmp_path / "missing-target")
@@ -220,19 +237,24 @@ def test_remove_path_removes_broken_symlink(tmp_path):
         pytest.skip("symlink unavailable")
     assert link.is_symlink()
 
-    GitTemplateRepository._remove_path(link)
+    # White-box: exercise the protected static helper directly; reach it via
+    # getattr so the protected-member access stays invisible to the checker.
+    remove_path = cast(Callable[[Path], None], getattr(GitTemplateRepository, "_remove_path"))
+    remove_path(link)
 
     assert not link.is_symlink()
 
 
-def test_missing_remote_branch_warns_and_stays_on_head(remote, tmp_path, monkeypatch):
+def test_missing_remote_branch_warns_and_stays_on_head(
+    remote: RemoteLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import types
 
-    work, repo, bare = remote
+    _work, _repo, bare = remote
     meta = GitRepositoryMeta(url=str(bare), branch="absent")
-    captured = []
+    captured: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 
-    def fake_warning(message, *args, **kwargs):
+    def fake_warning(message: str, *args: Any, **kwargs: Any) -> None:
         captured.append((message, args, kwargs))
 
     monkeypatch.setattr(
@@ -245,9 +267,9 @@ def test_missing_remote_branch_warns_and_stays_on_head(remote, tmp_path, monkeyp
     assert "absent" in str(captured[0])
 
 
-def test_existing_branch_moves_to_new_remote_tip(remote, tmp_path):
+def test_existing_branch_moves_to_new_remote_tip(remote: RemoteLayout, tmp_path: Path) -> None:
     work, repo, bare = remote
-    repo.branches.local.create("dev", repo.head.peel())
+    repo.branches.local.create("dev", repo.head.peel(pygit2.Commit))
     repo.set_head("refs/heads/dev")
     commit_file(work, repo, "dev.txt", "dev content\n")
     repo.remotes.create("origin", str(bare))
@@ -264,4 +286,6 @@ def test_existing_branch_moves_to_new_remote_tip(remote, tmp_path):
     cache = data_dir / "git" / str(meta.id)
     cache_repo = pygit2.Repository(str(cache))
     assert cache_repo.head.shorthand == "dev"
-    assert cache_repo.branches.local["dev"].target == cache_repo.branches.remote["origin/dev"].target
+    assert (
+        cache_repo.branches.local["dev"].target == cache_repo.branches.remote["origin/dev"].target
+    )

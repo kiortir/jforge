@@ -1,39 +1,46 @@
+from collections.abc import Sequence
+from typing import override
 from unittest.mock import patch
+
+from pygit2 import GitError
 
 from jforge.cli.prompts.repository.auth import token as token_module
 from jforge.cli.prompts.repository.auth._abc import AuthContext
 from jforge.cli.prompts.repository.auth.token import TokenPromptStrategy
-from jforge.dto.config.repository import TokenAuthRef, TokenCredentials
+from jforge.dto.config.repository import GitCredentials, TokenAuthRef, TokenCredentials
+from jforge.git.client import GitClient
+from jforge.git.keyring import CredentialKeyring
 
 
-class FakeGitClient:
-    from pygit2 import GitError
+class FakeGitClient(GitClient):
+    def __init__(self, accepted: Sequence[GitCredentials] = ()) -> None:
+        self.accepted: list[GitCredentials] = list(accepted)
 
-    def __init__(self, accepted=()):
-        self.accepted = list(accepted)
-
-    def get_branches(self, url, credentials=None):
+    @override
+    def get_branches(self, url: str, credentials: GitCredentials | None = None) -> list[str]:
         if credentials in self.accepted:
             return ["main"]
-        raise FakeGitClient.GitError("nope")
+        raise GitError("nope")
 
 
-class FakeKeyring:
-    def __init__(self):
-        self.stored = {}
+class FakeKeyring(CredentialKeyring):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stored: dict[str, GitCredentials] = {}
 
-    def store(self, credentials):
+    @override
+    def store(self, credentials: GitCredentials) -> str:
         cid = "generated-id"
         self.stored[cid] = credentials
         return cid
 
 
-def make_ctx(git_client):
+def make_ctx(git_client: GitClient) -> AuthContext:
     return AuthContext(url="u", git_client=git_client, keyring=FakeKeyring())
 
 
 class TestTokenPrompt:
-    def test_success_stores_and_returns_ref(self):
+    def test_success_stores_and_returns_ref(self) -> None:
         good = TokenCredentials(username="u", token="tok")
         git = FakeGitClient(accepted=(good,))
         ctx = make_ctx(git)
@@ -47,9 +54,10 @@ class TestTokenPrompt:
         assert isinstance(r.ref, TokenAuthRef)
         assert r.ref.credential_id == "generated-id"
         assert r.credentials == good
+        assert isinstance(ctx.keyring, FakeKeyring)
         assert ctx.keyring.stored["generated-id"] == good
 
-    def test_bad_token_then_cancel_returns_none(self):
+    def test_bad_token_then_cancel_returns_none(self) -> None:
         git = FakeGitClient(accepted=())  # nothing works
         with (
             patch.object(token_module, "questionary"),

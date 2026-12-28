@@ -44,9 +44,7 @@ def _targets_all(node: ast.stmt) -> bool:
         targets = [node.target]
     else:
         return False
-    return all(
-        isinstance(target, ast.Name) and target.id == _ALL for target in targets
-    )
+    return all(isinstance(target, ast.Name) and target.id == _ALL for target in targets)
 
 
 def test_docstring_imports_and_all_are_accepted():
@@ -64,7 +62,7 @@ def test_empty_init_is_accepted():
 
 
 def test_augmented_all_is_accepted():
-    source = "from .loader import ManifestLoader\n__all__ = ()\n__all__ += (\"ManifestLoader\",)\n"
+    source = 'from .loader import ManifestLoader\n__all__ = ()\n__all__ += ("ManifestLoader",)\n'
     assert _top_level_violations(source) == []
 
 

@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -9,26 +10,27 @@ from jforge.main import app
 
 
 @pytest.fixture
-def config_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "jforge.config.local_config.user_data_dir", lambda _: str(tmp_path / "data")
-    )
+def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    def fake_user_data_dir(app_name: str) -> str:
+        return str(tmp_path / "data")
+
+    monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
     return tmp_path / "data"
 
 
-def _seed_trust(config_dir, entries):
+def _seed_trust(config_dir: Path, entries: list[TrustEntry]) -> None:
     config_dir.mkdir(parents=True, exist_ok=True)
     store = TrustStore(entries=entries)
     (config_dir / "trust.json").write_text(store.model_dump_json(), encoding="utf-8")
 
 
-def test_trust_list_empty(config_dir):
+def test_trust_list_empty(config_dir: Path) -> None:
     result = CliRunner().invoke(app, ["trust", "list"])
     assert result.exit_code == 0, result.output
     assert "Доверенных шаблонов нет" in result.output
 
 
-def test_trust_list_shows_entry(config_dir):
+def test_trust_list_shows_entry(config_dir: Path) -> None:
     entry = TrustEntry(
         identity="git|https://example.com/repo.git|main",
         plugin_hash="a" * 64,
@@ -37,21 +39,14 @@ def test_trust_list_shows_entry(config_dir):
     _seed_trust(config_dir, [entry])
     result = CliRunner().invoke(app, ["trust", "list"])
     assert result.exit_code == 0, result.output
-    assert (
-        "git|https://example.com/repo.git|main — aaaaaaaa (с 2026-05-17)"
-        in result.output
-    )
+    assert "git|https://example.com/repo.git|main — aaaaaaaa (с 2026-05-17)" in result.output
 
 
-def test_trust_revoke_ok(config_dir):
+def test_trust_revoke_ok(config_dir: Path) -> None:
     identity = "git|https://example.com/repo.git|main"
     entries = [
-        TrustEntry(
-            identity=identity, plugin_hash="a" * 64, created_at=datetime(2026, 5, 17)
-        ),
-        TrustEntry(
-            identity=identity, plugin_hash="b" * 64, created_at=datetime(2026, 6, 1)
-        ),
+        TrustEntry(identity=identity, plugin_hash="a" * 64, created_at=datetime(2026, 5, 17)),
+        TrustEntry(identity=identity, plugin_hash="b" * 64, created_at=datetime(2026, 6, 1)),
     ]
     _seed_trust(config_dir, entries)
     result = CliRunner().invoke(app, ["trust", "revoke", identity])
@@ -61,7 +56,7 @@ def test_trust_revoke_ok(config_dir):
     assert remaining["entries"] == []
 
 
-def test_trust_revoke_missing_exits_1(config_dir):
+def test_trust_revoke_missing_exits_1(config_dir: Path) -> None:
     identity = "git|https://missing.example/repo.git|dev"
     result = CliRunner().invoke(app, ["trust", "revoke", identity])
     assert result.exit_code == 1

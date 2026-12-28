@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -8,14 +9,17 @@ from jforge.main import app
 
 
 @pytest.fixture
-def config_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "jforge.config.local_config.user_data_dir", lambda _: str(tmp_path / "data")
-    )
+def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    def fake_user_data_dir(app_name: str) -> str:
+        return str(tmp_path / "data")
+
+    monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
     return tmp_path / "data"
 
 
-def test_add_persists_repository(config_dir, tmp_path, monkeypatch):
+def test_add_persists_repository(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "tpl"
     source.mkdir()
     meta = LocalRepositoryMeta(path=source)
@@ -27,7 +31,9 @@ def test_add_persists_repository(config_dir, tmp_path, monkeypatch):
     assert config["repositories"][0]["path"] == str(source)
 
 
-def test_add_duplicate_fails(config_dir, tmp_path, monkeypatch):
+def test_add_duplicate_fails(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "tpl"
     source.mkdir()
     meta = LocalRepositoryMeta(path=source)

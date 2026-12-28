@@ -6,13 +6,13 @@ from jforge.exceptions.plugins import PluginLintException
 from jforge.plugins.lint import lint_plugin
 
 
-def _write_plugin(tmp_path, source: str) -> Path:
+def _write_plugin(tmp_path: Path, source: str) -> Path:
     plugin_path = tmp_path / "plugin.py"
     plugin_path.write_text(source, encoding="utf-8")
     return plugin_path
 
 
-def test_clean_plugin_passes(tmp_path):
+def test_clean_plugin_passes(tmp_path: Path) -> None:
     plugin_path = _write_plugin(
         tmp_path,
         "\n".join(
@@ -34,7 +34,7 @@ def test_clean_plugin_passes(tmp_path):
     assert lint_plugin(plugin_path) is None
 
 
-def test_bad_import_rejected(tmp_path):
+def test_bad_import_rejected(tmp_path: Path) -> None:
     plugin_path = _write_plugin(tmp_path, "import os\n")
 
     with pytest.raises(PluginLintException) as exc_info:
@@ -45,7 +45,7 @@ def test_bad_import_rejected(tmp_path):
     assert "'os'" in message
 
 
-def test_dunder_attribute_rejected(tmp_path):
+def test_dunder_attribute_rejected(tmp_path: Path) -> None:
     plugin_path = _write_plugin(tmp_path, "x = {}\ny = x.__class__\n")
 
     with pytest.raises(PluginLintException) as exc_info:
@@ -56,7 +56,7 @@ def test_dunder_attribute_rejected(tmp_path):
     assert "'__class__'" in message
 
 
-def test_dunder_string_constant_rejected(tmp_path):
+def test_dunder_string_constant_rejected(tmp_path: Path) -> None:
     plugin_path = _write_plugin(
         tmp_path,
         "obj = object()\nvalue = getattr(obj, '__class__')\n",
@@ -68,7 +68,7 @@ def test_dunder_string_constant_rejected(tmp_path):
     assert "'__class__'" in str(exc_info.value)
 
 
-def test_eval_rejected(tmp_path):
+def test_eval_rejected(tmp_path: Path) -> None:
     plugin_path = _write_plugin(tmp_path, "result = eval('1 + 1')\n")
 
     with pytest.raises(PluginLintException) as exc_info:
@@ -77,7 +77,7 @@ def test_eval_rejected(tmp_path):
     assert "'eval'" in str(exc_info.value)
 
 
-def test_relative_import_rejected(tmp_path):
+def test_relative_import_rejected(tmp_path: Path) -> None:
     plugin_path = _write_plugin(tmp_path, "from .helpers import helper\n")
 
     with pytest.raises(PluginLintException) as exc_info:
@@ -86,7 +86,7 @@ def test_relative_import_rejected(tmp_path):
     assert "относительный импорт" in str(exc_info.value)
 
 
-def test_all_violations_reported(tmp_path):
+def test_all_violations_reported(tmp_path: Path) -> None:
     plugin_path = _write_plugin(tmp_path, "import os\nresult = eval('1 + 1')\n")
 
     with pytest.raises(PluginLintException) as exc_info:
@@ -98,7 +98,7 @@ def test_all_violations_reported(tmp_path):
     assert "'eval'" in lines[1]
 
 
-def test_syntax_error_rejected(tmp_path):
+def test_syntax_error_rejected(tmp_path: Path) -> None:
     plugin_path = _write_plugin(tmp_path, "def broken(:\n")
 
     with pytest.raises(PluginLintException) as exc_info:
@@ -107,7 +107,7 @@ def test_syntax_error_rejected(tmp_path):
     assert "plugin.py" in str(exc_info.value)
 
 
-def test_undecodable_file_rejected(tmp_path):
+def test_undecodable_file_rejected(tmp_path: Path) -> None:
     plugin_path = tmp_path / "plugin.py"
     plugin_path.write_bytes(b"value = '\xff\xfe'\n")
 
@@ -119,11 +119,11 @@ def test_undecodable_file_rejected(tmp_path):
     assert "не читается" in message
 
 
-def test_unreadable_file_rejected(tmp_path, monkeypatch):
+def test_unreadable_file_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plugin_path = tmp_path / "plugin.py"
     plugin_path.write_text("value = 1\n", encoding="utf-8")
 
-    def refusing_read_text(self, *args, **kwargs):
+    def refusing_read_text(self: Path, *args: object, **kwargs: object) -> str:
         raise PermissionError(13, "access denied")
 
     monkeypatch.setattr("pathlib.Path.read_text", refusing_read_text)

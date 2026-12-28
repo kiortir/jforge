@@ -55,6 +55,7 @@ def test_bad_json_raises():
     with pytest.raises(PluginProtocolException):
         decode_response('{"ok": true, "result": {"a": 1}}')
 
+
 def test_encode_request_with_list_payload_serializes_json_array():
     request = OpRequest(
         protocol_version=PROTOCOL_VERSION,
@@ -62,9 +63,7 @@ def test_encode_request_with_list_payload_serializes_json_array():
         name="p",
         payload={"required_services": ["a", "b"]},
     )
-    assert json.loads(encode_request(request))["payload"] == {
-        "required_services": ["a", "b"]
-    }
+    assert json.loads(encode_request(request))["payload"] == {"required_services": ["a", "b"]}
 
 
 def test_decode_response_rejects_list_in_result():

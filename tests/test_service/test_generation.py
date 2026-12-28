@@ -19,14 +19,15 @@ from jforge.template.template import ProjectTemplate
 
 
 @pytest.fixture
-def service(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "jforge.config.local_config.user_data_dir", lambda _: str(tmp_path / "data")
-    )
+def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GenerationService:
+    def fake_user_data_dir(_app_name: str) -> str:
+        return str(tmp_path / "data")
+
+    monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
     return GenerationService(RepositoryManager(LocalConfigManager()))
 
 
-def test_resolve_local_folder(service, tmp_path):
+def test_resolve_local_folder(service: GenerationService, tmp_path: Path) -> None:
     folder = tmp_path / "tpl"
     folder.mkdir()
     meta = service.resolve_template_meta(str(folder))
@@ -45,14 +46,16 @@ def test_resolve_local_folder(service, tmp_path):
         "user@host:repo.git",
     ],
 )
-def test_resolve_git_url_forms(service, url):
+def test_resolve_git_url_forms(service: GenerationService, url: str) -> None:
     meta = service.resolve_template_meta(url)
     assert isinstance(meta, GitRepositoryMeta)
     assert meta.url == url
     assert meta.branch is None
 
 
-def test_resolve_local_folder_uses_deterministic_id(service, tmp_path):
+def test_resolve_local_folder_uses_deterministic_id(
+    service: GenerationService, tmp_path: Path
+) -> None:
     folder = tmp_path / "tpl"
     folder.mkdir()
     meta = service.resolve_template_meta(str(folder))
@@ -61,7 +64,7 @@ def test_resolve_local_folder_uses_deterministic_id(service, tmp_path):
     assert service.resolve_template_meta(str(folder)).id == expected
 
 
-def test_resolve_git_url_uses_deterministic_id(service):
+def test_resolve_git_url_uses_deterministic_id(service: GenerationService) -> None:
     url = "https://host/repo.git"
     meta = service.resolve_template_meta(url)
     expected = uuid5(NAMESPACE_URL, url)
@@ -69,27 +72,33 @@ def test_resolve_git_url_uses_deterministic_id(service):
     assert service.resolve_template_meta(url).id == expected
 
 
-def test_get_registered_round_trip(service, tmp_path):
+def test_get_registered_round_trip(service: GenerationService, tmp_path: Path) -> None:
     meta = LocalRepositoryMeta(path=tmp_path / "tpl")
     service.repository_manager.add(meta)
     assert service.get_registered() == (meta,)
 
 
-def test_resolve_dir_check_precedes_url_check(service, tmp_path, monkeypatch):
+def test_resolve_dir_check_precedes_url_check(
+    service: GenerationService, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder = tmp_path / "existing-dir"
     folder.mkdir()
-    monkeypatch.setattr("jforge.service.generation._looks_like_git_url", lambda _: True)
+
+    def fake_looks_like_git_url(_arg: str) -> bool:
+        return True
+
+    monkeypatch.setattr("jforge.service.generation._looks_like_git_url", fake_looks_like_git_url)
     meta = service.resolve_template_meta(str(folder))
     assert isinstance(meta, LocalRepositoryMeta)
     assert meta.path == Path(str(folder))
 
 
-def test_resolve_invalid_raises(service, tmp_path):
+def test_resolve_invalid_raises(service: GenerationService, tmp_path: Path) -> None:
     with pytest.raises(InvalidTemplateSourceException):
         service.resolve_template_meta(str(tmp_path / "missing"))
 
 
-def test_get_variable_specs(service, tmp_path):
+def test_get_variable_specs(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     (root / "manifest.yml").write_text(
@@ -100,18 +109,16 @@ def test_get_variable_specs(service, tmp_path):
     ]
 
 
-def test_resolve_values_merges_computed(service):
+def test_resolve_values_merges_computed(service: GenerationService) -> None:
     specs = [
         TemplateVariable(name="group_id"),
-        TemplateVariable(
-            name="group_path", computed="group/{{ group_id | replace('.', '/') }}"
-        ),
+        TemplateVariable(name="group_path", computed="group/{{ group_id | replace('.', '/') }}"),
     ]
     resolved = service.resolve_values(specs, {"group_id": "a.b"})
     assert resolved == {"group_id": "a.b", "group_path": "group/a/b"}
 
 
-def test_resolve_values_pins_maven_without_fetch(service):
+def test_resolve_values_pins_maven_without_fetch(service: GenerationService) -> None:
     specs = [
         TemplateVariable(
             name="spring_web",
@@ -125,7 +132,7 @@ def test_resolve_values_pins_maven_without_fetch(service):
     assert resolved == {"spring_web": "1.2.3"}
 
 
-def test_resolve_values_propagates_computed_cycle(service):
+def test_resolve_values_propagates_computed_cycle(service: GenerationService) -> None:
     specs = [
         TemplateVariable(name="a", computed="{{ b }}"),
         TemplateVariable(name="b", computed="{{ a }}"),
@@ -134,7 +141,7 @@ def test_resolve_values_propagates_computed_cycle(service):
         service.resolve_values(specs, {})
 
 
-def test_generate_renders(service, tmp_path):
+def test_generate_renders(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     (root / "src").mkdir()
@@ -144,7 +151,7 @@ def test_generate_renders(service, tmp_path):
     assert (dest / "hi.txt").read_text(encoding="utf-8") == "Hello world\n"
 
 
-def test_ensure_dest_inside_source_raises(service, tmp_path):
+def test_ensure_dest_inside_source_raises(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     meta = LocalRepositoryMeta(path=root)
@@ -156,7 +163,7 @@ def test_ensure_dest_inside_source_raises(service, tmp_path):
     assert str(root) in message
 
 
-def test_ensure_dest_equal_to_source_raises(service, tmp_path):
+def test_ensure_dest_equal_to_source_raises(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     meta = LocalRepositoryMeta(path=root)
@@ -164,7 +171,9 @@ def test_ensure_dest_equal_to_source_raises(service, tmp_path):
         service.ensure_dest_not_in_source(meta, root)
 
 
-def test_ensure_dest_inside_source_via_dotdot_raises(service, tmp_path):
+def test_ensure_dest_inside_source_via_dotdot_raises(
+    service: GenerationService, tmp_path: Path
+) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     meta = LocalRepositoryMeta(path=root)
@@ -172,7 +181,7 @@ def test_ensure_dest_inside_source_via_dotdot_raises(service, tmp_path):
         service.ensure_dest_not_in_source(meta, root / "other" / ".." / "sub")
 
 
-def test_ensure_dest_outside_source_allowed(service, tmp_path):
+def test_ensure_dest_outside_source_allowed(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     meta = LocalRepositoryMeta(path=root)
@@ -180,12 +189,12 @@ def test_ensure_dest_outside_source_allowed(service, tmp_path):
     service.ensure_dest_not_in_source(meta, tmp_path / "tpl-other")
 
 
-def test_ensure_dest_guard_skips_git_meta(service, tmp_path):
+def test_ensure_dest_guard_skips_git_meta(service: GenerationService, tmp_path: Path) -> None:
     meta = GitRepositoryMeta(url="https://host/repo.git")
     service.ensure_dest_not_in_source(meta, tmp_path / "dest")
 
 
-def test_generate_non_empty_dest_raises(service, tmp_path):
+def test_generate_non_empty_dest_raises(service: GenerationService, tmp_path: Path) -> None:
     root = tmp_path / "tpl"
     root.mkdir()
     (root / "src").mkdir()
@@ -197,7 +206,7 @@ def test_generate_non_empty_dest_raises(service, tmp_path):
         service.generate(root, {}, dest)
 
 
-def _gated_spec(selected):
+def _gated_spec(selected: list[str]) -> list[TemplateVariable]:
     svc = TemplateVariable(
         name="required_services", kind="multiselect", options=["a"], default=selected
     )
@@ -212,18 +221,16 @@ def _gated_spec(selected):
     return [svc, gated]
 
 
-def test_resolve_values_when_excluded_skips_maven(service):
+def test_resolve_values_when_excluded_skips_maven(service: GenerationService) -> None:
     values = service.resolve_values(_gated_spec([]), {"required_services": []})
     assert values == {"required_services": []}
 
 
-def test_resolve_values_preset_on_when_excluded_raises(service):
+def test_resolve_values_preset_on_when_excluded_raises(service: GenerationService) -> None:
     with pytest.raises(WhenExcludedVariablePresetException):
         service.resolve_values(_gated_spec([]), {"v": "1.0.0", "required_services": []})
 
 
-def test_resolve_values_when_included_keeps_pinned_value(service):
-    values = service.resolve_values(
-        _gated_spec(["a"]), {"v": "9.9.9", "required_services": ["a"]}
-    )
+def test_resolve_values_when_included_keeps_pinned_value(service: GenerationService) -> None:
+    values = service.resolve_values(_gated_spec(["a"]), {"v": "9.9.9", "required_services": ["a"]})
     assert values["v"] == "9.9.9"

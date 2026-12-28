@@ -5,7 +5,6 @@ pytest run. Caching is disabled for determinism: a fresh import graph is
 built every run.
 """
 
-import sys
 from pathlib import Path
 
 from importlinter import configuration
@@ -39,4 +38,6 @@ def test_all_subpackages_are_regular_packages():
         and any(directory.rglob("*.py"))
         and not (directory / "__init__.py").is_file()
     )
-    assert not offenders, f"Directories missing __init__.py (invisible to import-linter): {offenders}"
+    assert not offenders, (
+        f"Directories missing __init__.py (invisible to import-linter): {offenders}"
+    )

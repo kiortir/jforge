@@ -323,9 +323,7 @@ def test_direct_creates_reuse_single_cache_entry_and_refresh(
     second_dest = tmp_path / "second"
     args = ["--set", "service_name=svc", "--set", "port=1"]
 
-    first = CliRunner().invoke(
-        app, ["create", "--template", str(template), str(first_dest), *args]
-    )
+    first = CliRunner().invoke(app, ["create", "--template", str(template), str(first_dest), *args])
     assert first.exit_code == 0, first.output
     assert (first_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1\n"
 
@@ -341,7 +339,9 @@ def test_direct_creates_reuse_single_cache_entry_and_refresh(
 
     cache_entries = list((config_dir / "git").iterdir())
     assert len(cache_entries) == 1
-    assert (second_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1\nport=1 updated\n"
+    assert (second_dest / "svc" / "app.py").read_text(
+        encoding="utf-8"
+    ) == "port=1\nport=1 updated\n"
 
 
 def test_create_var_with_default_not_asked(

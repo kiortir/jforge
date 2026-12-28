@@ -4,15 +4,15 @@
 
 A root `typer.Typer(name="jforge")` aggregates command groups:
 
-- `repo` -> `cli/commands/repo.py` (manage template repositories).
-- `create` -> `cli/commands/create.py` (generate a project from a chosen
-  template).
+- `cache` -> `cli/commands/cache.py` (inspect and clean the template cache).
+- `create` -> `cli/commands/create.py` (generate a project from a template
+  git URL).
 - `trust` -> `cli/commands/trust.py` (list and revoke remembered plugin
   trust decisions).
 
 Commands are **thin**: they orchestrate prompts and services and contain no
-business logic. Collaborators (config, managers, services, the plugin
-runner) come from the composition root `cli/dependencies.py` - see
+business logic. Collaborators (config, services, the plugin runner) come
+from the composition root `cli/dependencies.py` - see
 [service.md](service.md).
 
 ## Commands (`cli/commands/`)
@@ -20,25 +20,36 @@ runner) come from the composition root `cli/dependencies.py` - see
 Each command module defines its own `app = typer.Typer()` and is attached to the
 root app in `main.py`. A command typically:
 
-1. Runs an interactive prompt to collect input.
+1. Runs an interactive prompt to collect input (when needed).
 2. Calls a service to perform the work.
 3. Echoes the result.
 
-Example: `repo add` calls `select_repo()` (a prompt); the resulting
-`RepositoryMeta` is then handed to `RepositoryManager`.
+Example: `cache list` builds a `CacheManager` from the app data dir
+(`build_app_dirs().data_dir`) and echoes one line per cache entry.
 
 ### `create`
 
-Resolves the template repository, collects variable values
+Resolves the `--template` git URL (`url` or `url#branch`) into a
+`GitRepositoryMeta`, collects variable values
 (`ask_variables`), resolves `computed` and `maven` variables
 (`GenerationService.resolve_values`), runs plugin `compute` /
 `before_render` entrypoints via `PluginRunner` (consent-gated), renders,
 then runs `after_generate` inside the repository context manager. Flags:
-`--set KEY=VALUE` (repeatable), `--trust` / `--no-trust` (one-shot
+`--template URL[#BRANCH]` (required), `--set KEY=VALUE` (repeatable),
+`--trust` / `--no-trust` (one-shot
 consent override). Domain failures echo the Russian message and exit 1;
 a post-hook failure reports that the project exists but the hook failed
 and keeps the generated project. See [plugins.md](plugins.md) for the
 plugin security model.
+
+### `cache`
+
+`jforge cache list` shows one line per cache entry: id, origin
+(`url#branch`) and size. `jforge cache clean` removes the whole cache
+namespace; `jforge cache clean KEY` addresses individual entries - `KEY` is
+a cache id (UUID), a bare URL (removes the branchless entry plus every
+entry whose marker url equals it), or `url#branch` (removes that one
+entry). An unknown key echoes a "not found" message and exits 1.
 
 ### `trust`
 
@@ -48,39 +59,23 @@ remembered).
 
 ## Prompts (`cli/prompts/`)
 
-Interactive flows are isolated from commands and built on a generic ABC:
+Interactive flows are standalone functions built on `questionary`, isolated
+from commands:
 
-```python
-class Prompt[T](ABC):
-    def ask_input(self, question):
-        result = question.ask()
-        if result is None:           # user cancelled (Esc / Ctrl-C)
-            raise KeyboardInterrupt
-        return result
+- `ask_variables` (`cli/prompts/variables/`) collects a value for every
+  manifest variable: `--set` presets first, then manifest defaults, then
+  interactive prompts typed by the declared `kind` (text, choice,
+  multiselect, confirm, int, float, password). Unknown preset keys and
+  presets targeting computed or `when`-excluded variables are rejected.
+- `ask_consent` (`cli/prompts/trust.py`) asks the plugin trust decision
+  (Да (запомнить) / Да (один раз) / Нет).
 
-    @abstractmethod
-    def ask(self) -> T: ...
-```
-
-- `Prompt[T]` is parameterised by the DTO it returns.
-- `ask_input()` uniformly converts questionary's `None` (cancel) into
-  `KeyboardInterrupt`, so commands don't repeat the check.
-- Implementations use `questionary` (text, password, path, select, confirm).
-- Manifest-variable and plugin-consent prompts (`ask_variables`,
-  `ask_consent`) are standalone functions under `cli/prompts/variables/`
-  and `cli/prompts/trust.py`; they return plain string values rather
-  than DTOs.
-
-### Registry / selector pattern (`cli/prompts/repository/entrypoint.py`)
-
-`REPOSITORY_PROMPTS` is a list of `(label, PromptClass)` pairs. `select_repo()`
-asks the user to choose a type, instantiates the matching `Prompt`, and calls
-`ask()`. To support a new repository type, add its `Prompt` and append one entry
-to this list (see [repositories.md - Adding a new provider](repositories.md)).
+`questionary`'s `None` (cancel: Esc / Ctrl-C) is converted to
+`KeyboardInterrupt` in one place per flow, so commands handle a single
+cancellation path.
 
 ## Conventions
 
 - User-facing strings (questions, validation errors, hints) are **Russian**.
-- `questionary.print(..., style=...)` is used for status lines (auth progress,
-  validation failures).
-- Keep I/O and branching logic inside the `Prompt`; keep commands free of it.
+- Keep I/O and branching logic inside the prompt functions; keep commands
+  free of it.

@@ -1,7 +1,8 @@
 # Repository subsystem
 
-The repository layer is the heart of jforge. It defines how templates are
-discovered, stored, cached, and consumed.
+The repository layer defines how template sources are resolved, cached, and
+consumed. A template source is a **git URL** — `url` or `url#branch`. There
+is no registration step and no other transport.
 
 ## Governing principles
 
@@ -10,45 +11,36 @@ discovered, stored, cached, and consumed.
    concept.
 
 2. **Repository is an abstraction.** A repository is defined by the
-   `TemplateRepository` contract, not by where its content lives. Concrete
-   providers - currently `LocalTemplateRepository` and `GitTemplateRepository` -
-   implement that contract. New providers (archive, HTTP tarball, OCI, ...) can
-   be added later without changing consumers.
+   `TemplateRepository` contract, not by where its content lives. The only
+   provider is `GitTemplateRepository`; a new provider can be added later
+   without changing consumers.
 
-3. **Repository lifecycle.** Every repository goes through four stages:
-   1. **Persist metadata** - a `*RepositoryMeta` DTO is saved to `config.json`.
-   2. **Cache content** - the provider copies/clones content into a local cache
-      under the platform data dir.
-   3. **Refresh on use (when possible)** - at use time the provider updates the
-      cache from its source: git providers `pull` (falling back to the saved
-      cache when the remote is unreachable), the local provider rebuilds the
-      cache as a full copy of the source folder.
-   4. **Consume** - the repository yields a `ProjectTemplate` pointing at a
+3. **Repository lifecycle.** Every repository goes through three stages:
+   1. **Cache content** - on first use the provider clones the source into a
+      local cache under the platform data dir.
+   2. **Refresh on use** - at use time the provider updates the cache from
+      its origin (`fetch` + `reset --hard @{upstream}`); when the remote is
+      unreachable the saved cache is used as is.
+   3. **Consume** - the repository yields a `ProjectTemplate` pointing at a
       **temporary copy** of the cache: on entry the provider copies the cache
       into a fresh temp directory (excluding `.git`), on exit that copy is
       deleted. The cache itself always stays in the data dir - rendering
-      neither touches it nor the template source, and `.git` never reaches the
+      neither touches it nor the remote, and `.git` never reaches the
       generated project.
-
-4. **Added via CLI.** Repositories are registered through the `jforge repo add`
-   command. Their **metadata** lives in the tool's data dir (`config.json`),
-   not in the project being bootstrapped.
 
 ## Components
 
 ### Metadata DTOs (`dto/config/repository.py`)
 
-Stored config, validated by pydantic. Polymorphic via a `type` discriminator.
+Validated by pydantic.
 
-- `TemplateRepositoryMeta` - base; carries `id` (UUIDv7 for registered
-  repositories; deterministic UUIDv5 for direct `create` sources - see
-  "Identity & deduplication"), `description`, and an abstract `identity`
-  property.
-- `GitRepositoryMeta` - adds `url`, `branch`, `commit`, and `auth` - a stored
-  `GitAuthRef` that references credentials without carrying the secret.
-- `LocalRepositoryMeta` - adds `path`.
-- `RepositoryMeta` - discriminated
-  `Union[GitRepositoryMeta, LocalRepositoryMeta]` on the `type` field.
+- `TemplateRepositoryMeta` - base; carries `id` (a deterministic UUIDv5 for
+  direct `create` sources, see "Cache ids" below) and `description`, plus an
+  abstract `identity` property and its `identity_string` rendering.
+- `GitRepositoryMeta` - the concrete meta: `url`, `branch` (optional), and a
+  discriminating `type` field (`RepositoryTypeEnum.GIT`). `identity` is
+  `(RepositoryTypeEnum.GIT, url, branch)`; `identity_string` joins the parts
+  and keys plugin-trust decisions (see [plugins.md](plugins.md)).
 
 ### Runtime abstraction (`repository/template/_abc.py`)
 
@@ -61,103 +53,92 @@ class TemplateRepository(ABC):
 ```
 
 A repository is a **context manager** that yields a ready `ProjectTemplate`.
-This guarantees resources (clones, temp dirs) are set up and torn down
+This guarantees resources (caches, temp dirs) are set up and torn down
 symmetrically: the cache lives in the data dir, while the `ProjectTemplate`
 served to consumers points at a temporary `.git`-free copy of that cache.
 
 ### Factory (`repository/template/factory.py`)
 
-`open_repository(meta, app_data_dir)` maps the concrete `*RepositoryMeta` type
-to its provider class and returns the not-yet-entered `TemplateRepository`.
-Consumers (e.g. the `create` command) never instantiate providers directly;
-adding a provider extends the factory, not its callers.
+`open_repository(meta, app_data_dir)` maps the concrete `*RepositoryMeta`
+type to its provider class and returns the not-yet-entered
+`TemplateRepository`. Consumers (e.g. the `create` command) never instantiate
+providers directly; adding a provider extends the factory, not its callers.
+A `GitRepositoryMeta` produces `GitTemplateRepository`; anything else is a
+programming error (`TypeError`).
 
-### Provider implementations (`repository/template/impl/`)
+### Provider (`repository/template/impl/git_.py`)
 
-- `local.py` -> `LocalTemplateRepository` - cache at `<data_dir>/local/<id>`.
-  Refresh-on-use rebuilds the cache as a full copy of the source folder (the
-  source itself is only read, never modified); no git metadata is involved.
-- `git_.py` -> `GitTemplateRepository` - cache at `<data_dir>/git/<id>`.
-  Lifecycle: clone into the cache on first use, `pull` on subsequent uses
-  (refresh-on-use; if the pull fails, the saved cache is used as is), optional
-  `branch` checkout. Uses `GitClient` + `CredentialKeyring`.
+`GitTemplateRepository` - cache at `<data_dir>/git/<id>`. Lifecycle:
 
-Both providers yield `ProjectTemplate` from a temporary copy of the cache
-without `.git`, created on `__enter__` and removed on `__exit__`.
+- **First use** - `GitClient.clone(url, cache_path, branch)`, i.e.
+  `git clone [--branch <branch>] url <cache>`; the cache marker is written
+  after a successful clone. A failed or interrupted clone leaves no partial
+  directory behind: it is removed so the next run re-clones fresh.
+- **Subsequent uses** - refresh-on-use: `GitClient.refresh(cache_path)`,
+  i.e. `git fetch origin` followed by `git reset --hard @{upstream}` inside
+  the cache. On failure the saved cache remains valid and is used as is (a
+  warning is logged); a cache cloned before markers existed gets its marker
+  backfilled after the first successful refresh.
+- A cache directory without `.git` (e.g. left by an interrupted clone) is
+  not usable: it is removed and cloned fresh.
 
-> Each provider constructor receives its `*RepositoryMeta`, the app data dir
-> path, and a cache namespace. Cache layout: `<data_dir>/<namespace>/<id>`.
+All paths serve `ProjectTemplate` from a temporary copy of the cache without
+`.git`, created on `__enter__` and removed on `__exit__`.
 
-### Service (`service/repository_manager.py`)
+### Transport (`git/client.py`)
 
-`RepositoryManager` owns the collection of registered repositories: `add`
-(dedup by `identity`), `remove` (by `id`), `get`, `get_list`, `exists`. It reads
-and writes through `LocalConfigManager`.
+`GitClient` shells out to the **system `git` CLI** via `subprocess`. Non-zero
+exits raise `RepositoryCloneException` / `RepositoryRefreshException`
+carrying the stderr tail; a missing `git` binary surfaces as the same
+failures with a dedicated detail message. Authentication is delegated to the
+user's own git configuration (credential helpers, ssh-agent, `.ssh/config`)
+- jforge never handles or stores credentials.
 
-### Config (`config/local_config.py`)
+## Cache ids and marker
 
-`LocalConfigManager` lazily loads `LocalConfig` from
-`<data_dir>/config.json`, creating defaults on first run, and persists on
-explicit `save()`.
+### Cache ids
 
-### Auth (`git/keyring.py`)
+A cache entry's `id` is deterministic:
+`uuid.uuid5(uuid.NAMESPACE_URL, identity_string)` where `identity_string` is
+the bare `url`, or `f"{url}#{branch}"` when a branch is pinned. Repeated
+creates from the same source therefore reuse exactly one cache entry instead
+of leaking unreachable cache directories, and `jforge cache clean
+<url>#<branch>` can address an entry without a lookup.
 
-`CredentialKeyring` stores/retrieves/deletes `GitCredentials` in the system
-keyring, keyed per repository URL (`git:<url>`). `GitCredentials` is a
-discriminated union of `HttpCredentials` (username/password) and
-`SshCredentials` (key path).
+### Marker file
 
-## Identity & deduplication
+Each cache carries a marker at `<cache>/.git/jforge/meta.json`:
 
-Each `*RepositoryMeta` exposes an `identity` tuple used to detect duplicates:
+```json
+{"url": "...", "branch": null}
+```
 
-| Provider | Identity |
-|---|---|
-| git | `(RepositoryTypeEnum.GIT, url, branch)` |
-| local | `(RepositoryTypeEnum.LOCAL, resolved_path)` |
-
-Two registrations with the same identity are rejected by `RepositoryManager.add`
-(`RepositoryAlreadyExistsException`).
-
-### Direct-source ids (cache reuse)
-
-A template passed directly to `jforge create` (`<path>` or `<url>`) is not
-persisted in `config.json`; the service builds a transient meta for it. So that
-repeated direct creates reuse one cache entry instead of leaking unreachable
-cache directories, its `id` is deterministic:
-`uuid.uuid5(uuid.NAMESPACE_URL, identity_string)` where `identity_string` is:
-
-| Provider | Identity string |
-|---|---|
-| local | `str(resolved source path)` |
-| git | `url` when `branch` is `None`, otherwise `f"{url}#{branch}"` |
-
-Direct creates never set a `branch`, so in practice the git identity string is
-the URL itself. The cache lives at `<data_dir>/<namespace>/<id>` and
-refresh-on-use keeps it current; two identical direct creates therefore share
-exactly one cache entry. Registered repositories keep their persisted UUIDv7
-`id`.
+The marker links a cache entry back to its origin: `jforge cache list` reads
+it to show human-readable entries, and bare-URL cleanup cascades over it. It
+is written on clone and backfilled after the first successful refresh of a
+pre-marker cache. Listing and cleanup are owned by `CacheManager`
+(`service/cache.py`) - see [service.md](service.md).
 
 ## Adding a new provider
 
 Touch points, in order:
 
-1. **Enum** - add a value to `RepositoryTypeEnum` (`enums/repository/`).
-2. **Meta DTO** - add a `<Name>RepositoryMeta(BaseModel)` in
-   `dto/config/repository.py` with `type: Literal[<new>]`, an `identity`
-   property, and add it to the `RepositoryMeta` discriminated union.
-3. **Prompt** - add `<Name>RepositoryPrompt(Prompt[<Name>Meta])` under
-   `cli/prompts/repository/` and register it in
-   `entrypoint.REPOSITORY_PROMPTS`.
-4. **Impl** - add `<name>.py` under `repository/template/impl/` implementing
-   `TemplateRepository` (context manager yielding `ProjectTemplate`); honour the
-   four-stage lifecycle, including refresh-on-use where possible, and serve the
+1. **Meta DTO** - add a `<Name>RepositoryMeta(BaseModel)` in
+   `dto/config/repository.py` with a discriminating `type` field and an
+   `identity` property.
+2. **Impl** - add `<name>.py` under `repository/template/impl/` implementing
+   `TemplateRepository` (context manager yielding `ProjectTemplate`); honour
+   the lifecycle, including refresh-on-use where possible, and serve the
    template from a temporary `.git`-free copy of the cache.
-5. **Factory** - extend `open_repository` (`repository/template/factory.py`)
-   with the new meta type.
-6. **Cache namespace** - choose a stable namespace for the provider's cache dir.
-7. **Tests** - mirror the structure under `tests/`.
+3. **Factory** - extend `open_repository`
+   (`repository/template/factory.py`) with the new meta type.
+4. **Resolution** - teach `GenerationService.resolve_template_meta`
+   (`service/generation.py`) to recognize the new source form.
+5. **Cache namespace** - choose a stable namespace for the provider's cache
+   dir, and extend `CacheManager` if the new namespace needs `cache`
+   commands too.
+6. **Tests** - mirror the structure under `tests/`.
 
 Because everything keys off the discriminator and the ABC, the only wiring
-point beyond the new files is the `open_repository` factory; `RepositoryManager`
-and commands stay unchanged.
+point beyond the new files is the `open_repository` factory; commands stay
+unchanged.

@@ -7,42 +7,40 @@ two classes and one composition-root module that feeds them to the CLI.
 ## Composition root: `cli/dependencies.py`
 
 Every typer command gets its collaborators from one place instead of wiring
-managers and services by hand:
+services by hand:
 
 ```python
 def build_dependencies() -> Dependencies:
-    config_manager = build_config_manager()
-    repository_manager = RepositoryManager(config_manager)
-    trust_manager = TrustManager(config_manager.data_dir)
+    app_dirs = build_app_dirs()
+    trust_manager = TrustManager(app_dirs.data_dir)
     return Dependencies(
-        config_manager=config_manager,
-        repository_manager=repository_manager,
-        generation_service=GenerationService(repository_manager),
+        app_dirs=app_dirs,
+        generation_service=GenerationService(),
         trust_manager=trust_manager,
         plugin_runner=PluginRunner(PluginRuntime(), trust_manager, consent=ask_consent),
     )
 ```
 
 `Dependencies` is a frozen dataclass: the whole application graph is built
-once per command, and one `LocalConfigManager` instance flows through every
+once per command, and the `AppDirs`-resolved data dir flows through every
 component constructed from it. Commands that need only a narrow slice (for
-example `repo add` builds just `RepositoryManager(build_config_manager())`)
-take what they need and skip the rest - building the plugin runner would pull
-in the wasmtime runtime for no reason.
+example the `cache` commands build just
+`CacheManager(build_app_dirs().data_dir)`) take what they need and skip the
+rest - building the plugin runner would pull in the wasmtime runtime for no
+reason.
 
 The wiring is pinned by `tests/test_cli/test_dependencies.py`.
 
 ## `GenerationService` (`service/generation.py`)
 
-Constructed with a `RepositoryManager`. Methods, in the order `create` calls
-them:
+Stateless - no constructor dependencies. Methods, in the order `create`
+calls them:
 
 | Method | Responsibility |
 |---|---|
-| `resolve_template_meta(arg)` | Explicit CLI argument to a meta DTO: an existing directory becomes `LocalRepositoryMeta` (identity = uuid5 of the resolved path); a string that looks like a git URL (`https://`, `http://`, `ssh://`, `git://`, `git@` or scp-like `user@host:path`) becomes `GitRepositoryMeta` (identity = uuid5 of the URL); anything else raises `InvalidTemplateSourceException`. |
+| `resolve_template_meta(arg)` | The explicit `--template` value to a `GitRepositoryMeta` DTO: the argument is split on the last `#` into a git URL and an optional branch, and the URL must look like a git URL (`https://`, `http://`, `ssh://`, `git://`, `git@` or scp-like `user@host:path`). The meta's `id` is the deterministic uuid5 of the URL, or of `url#branch` when a branch is pinned; anything else raises `InvalidTemplateSourceException`. |
 | `get_variable_specs(template)` | The manifest's declared variables, as-is. |
 | `resolve_values(specs, values)` | The value-resolution pipeline, see below. |
-| `ensure_dest_not_in_source(meta, dest)` | Local sources only: the destination must not equal the source and must not be nested inside it (`DestinationInsideTemplateSourceException` otherwise). |
 | `generate(template_path, values, dest)` | Hand-off to `template.renderer.render_template`. |
 
 ### Value resolution order: computed -> when -> maven
@@ -62,13 +60,25 @@ network request is ever made for a gated-out variable. Preset keys (`--set`
 pins) are kept as-is by both resolvers - a pinned value never triggers a
 fetch or a recompute.
 
-## `RepositoryManager` (`service/repository_manager.py`)
+## `CacheManager` (`service/cache.py`)
 
-The CRUD face of the registered template repositories: `add`, `remove`,
-`get_list`, `exists`. Dedup is by the meta's identity (see
-[repositories.md](repositories.md)); adding an identity that already exists
-raises `RepositoryAlreadyExistsException`. Persistence goes through the
-injected `LocalConfigManager` (`config.json` in the platform data dir).
+The maintenance face of the template cache - the `<data_dir>/git` namespace
+of local clones (see [repositories.md](repositories.md)):
+
+- `list_entries()` - one `CacheEntry` (id, url, branch, size) per cache
+  directory; the origin comes from the cache marker, and stray non-UUID
+  directories are skipped so listing never crashes on junk.
+- `clean_all()` - removes the whole namespace (a junk-only or empty
+  namespace included) and returns the removed entry count.
+- `clean_one(key)` - a UUID key removes one entry; `url#branch` removes that
+  one entry; a bare URL removes the branchless entry plus every entry whose
+  marker url equals the URL exactly. Unknown or corrupt keys remove nothing
+  and are not an error path.
+
+The module also hosts the shared source helpers: `split_url_branch` (splits
+on the last `#`, rejecting an empty branch) and `git_cache_id` (the
+deterministic uuid5 cache id) - both consumed by
+`GenerationService.resolve_template_meta`.
 
 ## Layering
 

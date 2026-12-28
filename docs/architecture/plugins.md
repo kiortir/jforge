@@ -121,8 +121,8 @@ files and the declared capabilities, and states that variable values except
 
 ### What "запомнить" stores
 
-A remembered decision is one entry in `<data_dir>/trust.json` (the same
-platform data dir as `config.json`), keyed by the repository identity
+A remembered decision is one entry in `<data_dir>/trust.json` (the platform
+data dir), keyed by the repository identity
 string **plus a SHA-256 hash over the plugin files** (sorted relative
 names; each file contributes name + NUL + bytes). Before every execution
 the current hash is recomputed:

@@ -1,7 +1,7 @@
 """Shared git-CLI fixtures: offline bare local remotes for template-source tests.
 
 All git access goes through the system ``git`` CLI (subprocess) against local
-paths only — no network, no pygit2.
+paths only — no network.
 """
 
 import subprocess

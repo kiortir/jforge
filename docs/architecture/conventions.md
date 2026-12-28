@@ -11,7 +11,7 @@ in the matching `docs/architecture/<domain>.md`.
   describe *stored config* consumed by a runtime class of the same root
   (`GitTemplateRepository`).
 - **Runtime classes** - no suffix; named by role (`GitClient`,
-  `LocalConfigManager`, `ProjectTemplate`).
+  `AppDirs`, `ProjectTemplate`).
 - **Enums** - `StrEnum`, suffixed `Enum` (`RepositoryTypeEnum`).
 
 ## Layering
@@ -25,9 +25,7 @@ in the matching `docs/architecture/<domain>.md`.
 ## DTOs (`dto/`)
 
 - Pydantic `BaseModel` only. **No I/O, no side effects.**
-- Polymorphic config uses discriminated unions with a `type` field, plus a
-  `TypeAdapter` where runtime (de)serialization is needed (see
-  `GitCredentialsAdapter`).
+- Polymorphic config uses discriminated unions with a `type` field.
 - Default factories for mutable defaults (`Field(default_factory=list)`).
 
 ## Abstract types
@@ -48,8 +46,8 @@ in the matching `docs/architecture/<domain>.md`.
   `base.py`), never a bare builtin — enforced by
   `tests/test_architecture/test_exception_base.py`.
 - Names end with the `Exception` suffix; the module file matches the class
-  name in `snake_case` (`RepositoryNotFoundException` in
-  `repository_not_found_exception.py`).
+  name in `snake_case` (`RepositoryCloneException` in
+  `repository_clone_exception.py`).
 - Re-raise underlying errors with `raise ... from exc`.
 - User-facing messages in Russian.
 
@@ -74,4 +72,5 @@ in the matching `docs/architecture/<domain>.md`.
 
 - Conventional Commits: `feat:`, `fix:`, `test:`, `docs:`, `chore:`,
   `refactor:`.
-- Never commit secrets; credentials are stored only in the system keyring.
+- Git authentication is delegated to the user's system git (credential
+  helpers, ssh-agent, `.ssh/config`); never store secrets in jforge.

@@ -12,8 +12,8 @@
 │ template/    templating) + template loading   │
 │ plugins/    sandboxed plugin execution        │
 ├──────────────────────────────────────────────┤
-│ config/     persistence of user data          │
-│ git/        git ops + credential store        │
+│ config/     app data dir + trust store        │
+│ git/        git ops (system git CLI)          │
 ├──────────────────────────────────────────────┤
 │ dto/   enums/   exceptions/   foundations     │
 └──────────────────────────────────────────────┘
@@ -38,55 +38,41 @@ also forbidden, and `dto` sits above `enums`/`exceptions`/`logger` because
 
 | Package | Responsibility |
 |---|---|
-| `main.py` | Builds the typer app and registers commands: the `repo` and `trust` groups and `create`. |
-| `cli/commands/` | Typer command implementations (`repo add`, `create`, `trust list/revoke`). Thin: orchestrate prompts + services, no business logic. |
-| `cli/prompts/` | Interactive `questionary` flows. Generic `Prompt[T]` ABC; one impl per interactive task. Also `ask_variables` - collects template variable values from `--set` presets, defaults, and interactive prompts (by declared `kind`); `ask_consent` - the plugin trust decision (remember / once / deny). |
-| `service/` | Application services that coordinate repositories/config. Owns business rules: `RepositoryManager` (add/remove/lookup, dedup) and `GenerationService` (template source resolution, variable specs, value resolution - computed then maven, rendering hand-off). See [service.md](service.md). |
-| `config/` | Managers that load/validate/persist user data to the platform data dir: `LocalConfigManager` (`config.json`) and `TrustManager` (`trust.json`). |
-| `repository/template/` | `TemplateRepository` ABC + per-provider implementations (`local`, `git`) + the `open_repository` factory that maps a `RepositoryMeta` to its provider. |
+| `main.py` | Builds the typer app and registers commands: the `cache` and `trust` groups and `create`. |
+| `cli/commands/` | Typer command implementations (`create`, `cache list/clean`, `trust list/revoke`). Thin: orchestrate prompts + services, no business logic. |
+| `cli/prompts/` | Interactive `questionary` flows as standalone functions: `ask_variables` - collects template variable values from `--set` presets, defaults, and interactive prompts (by declared `kind`); `ask_consent` - the plugin trust decision (remember / once / deny). |
+| `service/` | Application services: `GenerationService` (template source resolution, variable specs, value resolution - computed then maven, rendering hand-off) and `CacheManager` (template cache listing and cleanup). See [service.md](service.md). |
+| `config/` | The platform data dir and the trust store: `AppDirs` (resolves the data dir) and `TrustManager` (`trust.json`). |
+| `repository/template/` | `TemplateRepository` ABC + the `git` provider (`GitTemplateRepository`) + the `open_repository` factory that maps a `GitRepositoryMeta` to its provider. |
 | `template/` | `ProjectTemplate`, manifest loading (`ManifestLoader`), computed/maven value resolution, and jinja2 rendering (`render_template`). |
 | `plugins/` | Template plugin subsystem: `lint` (AST guardrail), `protocol` (JSON stdio contract), `runner` (consent/trust resolution, payload building, op execution), `runtime` (wasmtime WASI engine), `vendor` (pinned `python.wasm` provisioning), `hash` (plugin content hashing), `worker.py` (self-contained guest worker). See [plugins.md](plugins.md). |
-| `git/` | `GitClient` (clone/pull/branches via pygit2) and `CredentialKeyring`. |
-| `dto/` | Pydantic models only. `dto/config` (repo metadata, local config), `dto/template` (manifest). |
+| `git/` | `GitClient` - clone/refresh of template caches via the system git CLI (subprocess). |
+| `dto/` | Pydantic models only. `dto/config` (git repository meta, trust entries), `dto/template` (manifest). |
 | `enums/` | `StrEnum` types (e.g. `RepositoryTypeEnum`). |
 | `exceptions/` | Domain-grouped exception classes. |
 
-## Data flow example: `jforge repo add`
+## Data directory
 
-```
-repo.add command            (cli/commands/repo.py)
-  └─ select_repo()          (cli/prompts/repository/entrypoint.py)
-       ├─ select_repository_prompt()   chooses a Prompt class from a registry
-       └─ <Prompt>.ask()    collects a *RepositoryMeta DTO
-            └─ (git) GitClient / CredentialKeyring   remote probing / auth
-
-RepositoryManager.add(meta) (service/repository_manager.py)
-  ├─ exists(meta.identity)  dedup by identity tuple
-  └─ LocalConfigManager.save(...)   (config/local_config.py)
-       └─ writes <platform data dir>/config.json
-```
-
-Metadata is persisted as JSON in the OS-specific data dir:
+The platform user data dir holds the template cache and the trust store:
 
 | OS | Path |
 |---|---|
-| Windows | `%LOCALAPPDATA%/jforge/config.json` |
-| Linux | `~/.local/share/jforge/config.json` |
-| macOS | `~/Library/Application Support/jforge/config.json` |
+| Windows | `%LOCALAPPDATA%/jforge` |
+| Linux | `~/.local/share/jforge` |
+| macOS | `~/Library/Application Support/jforge` |
 
-The same data dir also holds `trust.json` - remembered plugin-trust decisions
-(see [plugins.md](plugins.md)).
+- `git/<uuid5>/` - one local clone per template source; refreshed on use,
+  listed and cleaned with `jforge cache` (see [repositories.md](repositories.md)).
+- `trust.json` - remembered plugin-trust decisions (see [plugins.md](plugins.md)).
 
 ## Data flow example: `jforge create`
 
 ```
 create command                  (cli/commands/create.py)
   ├─ --set KEY=VALUE options    parsed into a preset dict
-  ├─ resolve the source
-  │    ├─ explicit argument: GenerationService.resolve_template_meta()
-  │    │      local dir -> LocalRepositoryMeta; git URL -> GitRepositoryMeta
-  │    └─ no argument: interactive pick from the registered repositories
-  │           (cli/prompts/repository/entrypoint.select_registered_repository)
+  ├─ --template URL[#BRANCH]    GenerationService.resolve_template_meta()
+  │      git URL -> GitRepositoryMeta (id = uuid5 of url or url#branch);
+  │      anything else -> InvalidTemplateSourceException
   ├─ open_repository(meta, data_dir)      (repository/template/factory.py)
   │    └─ provider __enter__: refresh cache -> copy cache to a temp dir
   │         (without .git) -> ProjectTemplate
@@ -110,7 +96,7 @@ create command                  (cli/commands/create.py)
 Two indirections keep this flow provider-agnostic:
 
 - **`open_repository` factory** - maps the concrete `*RepositoryMeta` type to
-  its `TemplateRepository` provider (`local` or `git`); the command never
+  its `TemplateRepository` provider (currently `git`); the command never
   instantiates providers directly.
 - **`render_template` renderer** - a single jinja2
   `ImmutableSandboxedEnvironment` (`StrictUndefined`, plus the `SAFE_FILTERS`
@@ -127,8 +113,8 @@ by construction. The layered security model around `plugins:` is specified in
 ## Cross-cutting concerns
 
 - **Logging:** `loguru` via `from jforge.logger import logger`.
-- **Validation:** pydantic v2 throughout (`BaseModel`, `TypeAdapter`,
-  discriminated `Union`).
+- **Validation:** pydantic v2 throughout (`BaseModel`, discriminated
+  `Union`).
 - **i18n:** User-facing strings in Russian; code identifiers/comments in
   English.
 - **Exceptions:** grouped by domain, each class in its own file.

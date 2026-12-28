@@ -1,8 +1,9 @@
 # jforge
 
 `jforge` is a command-line tool for bootstrapping new projects from ready-made
-templates. A user registers one or more **template repositories** (local folders
-or git remotes), then generates a project from a chosen template.
+templates. A template lives in a **template repository** (a git remote);
+`jforge create` clones it into a local cache and renders the new project from
+it.
 
 ## Installation and usage
 
@@ -26,20 +27,6 @@ uv run jforge --help    # run the CLI from the project environment
 uv run pytest           # run tests
 uv run lint-imports     # check architecture contracts (runs in pytest too)
 ```
-
-## Registering template repositories
-
-A template lives in a **template repository** - one template per repository,
-with a manifest at its root. Register the repositories you use so `jforge
-create` can offer them for interactive selection:
-
-```bash
-jforge repo add         # interactive: pick "git" or "local folder" and answer the prompts
-```
-
-Repository metadata is persisted as JSON in the platform data dir
-(`<data_dir>/config.json`); git credentials, when needed, are stored in the
-system keyring - never in the config file.
 
 ## Manifest format
 
@@ -129,23 +116,33 @@ honest limits and the plugin author contract are documented in
 
 ## Creating a project
 
+The system `git` must be installed and in `PATH`. Authentication is handled
+by your own git configuration (credential helpers, ssh-agent, `.ssh/config`)
+- jforge never stores secrets.
+
 ```bash
-# from a local template folder
-jforge create C:/templates/my-template ./my-service
-
-# from a git URL (http, https, ssh, git:// or scp-like)
-jforge create https://github.com/<user>/my-template.git ./my-service
-jforge create git@github.com:<user>/my-template.git ./my-service
-
-# interactively pick one of the registered repositories
-jforge create
+# from a git URL (http, https, ssh, git:// or scp-like), `#branch` pins a branch
+jforge create --template https://github.com/<user>/my-template.git#main ./my-service
+jforge create --template git@github.com:<user>/my-template.git ./my-service
 
 # pre-set variables and skip the corresponding prompts
-jforge create C:/templates/my-template ./my-service --set service_name=my-service --set port=9090
+jforge create --template https://github.com/<user>/my-template.git ./my-service --set service_name=my-service --set port=9090
 ```
 
-`create` resolves the source (a local path, a git URL, or an interactive pick
-from the registered repositories), collects values for the manifest variables
+`create` resolves the template URL, collects values for the manifest variables
 (`--set` presets first, then defaults, then interactive prompts), renders the
 template into the destination folder and prints its path. The destination must
 not exist or must be empty; the template source is never modified.
+
+## Cache
+
+Template sources are cached as local clones in the platform data dir
+(`<data_dir>/git/<id>`) and refreshed from the remote on every create - when
+the remote is unreachable, the saved cache is used as is. Manage the cache
+with:
+
+```bash
+jforge cache list                 # id, origin (url#branch) and size per entry
+jforge cache clean                # drop the whole cache
+jforge cache clean https://github.com/<user>/my-template.git#main   # one entry
+```

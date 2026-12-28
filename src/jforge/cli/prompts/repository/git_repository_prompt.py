@@ -2,6 +2,7 @@ from pathlib import Path
 
 import questionary
 
+from jforge.cli.dependencies import build_config_manager
 from jforge.cli.prompts.repository.auth import AuthContext, CredentialsCollector
 from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import GitRepositoryMeta, SshCredentials
@@ -20,7 +21,7 @@ class GitRepositoryPrompt(Prompt[GitRepositoryMeta]):
     ) -> None:
         self.git_client = git_client or GitClient()
         self.keyring = keyring or CredentialKeyring()
-        self.config_manager = config_manager or LocalConfigManager()
+        self.config_manager = config_manager or build_config_manager()
 
     def ask(self) -> GitRepositoryMeta:
         url = self.ask_input(

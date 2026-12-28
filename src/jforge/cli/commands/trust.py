@@ -1,13 +1,13 @@
 import typer
 
+from jforge.cli.dependencies import build_config_manager
 from jforge.config import TrustManager
-from jforge.config.local_config import LocalConfigManager
 
 app = typer.Typer()
 
 
 def _build_manager() -> TrustManager:
-    return TrustManager(LocalConfigManager().data_dir)
+    return TrustManager(build_config_manager().data_dir)
 
 
 @app.command("list")

@@ -1,7 +1,7 @@
 import typer
 
+from jforge.cli.dependencies import build_config_manager
 from jforge.cli.prompts.repository.entrypoint import select_repo
-from jforge.config.local_config import LocalConfigManager
 from jforge.exceptions.repository import RepositoryAlreadyExistsException
 from jforge.service.repository_manager import RepositoryManager
 
@@ -15,7 +15,7 @@ def add():
     """
     meta = select_repo()
     try:
-        RepositoryManager(LocalConfigManager()).add(meta)
+        RepositoryManager(build_config_manager()).add(meta)
     except RepositoryAlreadyExistsException:
         typer.echo("Такой репозиторий уже добавлен")
         raise typer.Exit(1)

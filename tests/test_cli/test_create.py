@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 import jforge.cli.commands.create as create_module
+import jforge.cli.dependencies as dependencies_module
 from jforge.exceptions import JForgeException
 from jforge.exceptions.manifest import (
     IllegalManifestExtensionException,
@@ -412,9 +413,9 @@ def test_create_plugin_end_to_end(
     def fake_runtime() -> FakeRuntime:
         return runtime
 
-    monkeypatch.setattr(create_module, "PluginRuntime", fake_runtime)
+    monkeypatch.setattr(dependencies_module, "PluginRuntime", fake_runtime)
     consent = ConsentStub("once")
-    monkeypatch.setattr(create_module, "ask_consent", consent)
+    monkeypatch.setattr(dependencies_module, "ask_consent", consent)
     monkeypatch.setattr(create_module, "sys", _InteractiveSys())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "app_name=svc"])
@@ -448,8 +449,8 @@ def test_post_hook_failure_keeps_project(
     def fake_runtime() -> FakeRuntime:
         return FakeRuntime()
 
-    monkeypatch.setattr(create_module, "PluginRuntime", fake_runtime)
-    monkeypatch.setattr(create_module, "ask_consent", ConsentStub("once"))
+    monkeypatch.setattr(dependencies_module, "PluginRuntime", fake_runtime)
+    monkeypatch.setattr(dependencies_module, "ask_consent", ConsentStub("once"))
     monkeypatch.setattr(create_module, "sys", _InteractiveSys())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "app_name=svc"])
@@ -496,7 +497,7 @@ def test_plugin_exception_is_echoed_and_exits_1(
         def run_pre_render(self, *args: object, **kwargs: object) -> NoReturn:
             raise exc
 
-    monkeypatch.setattr(create_module, "PluginRunner", _RaisingRunner)
+    monkeypatch.setattr(dependencies_module, "PluginRunner", _RaisingRunner)
     result = CliRunner().invoke(
         app,
         [
@@ -627,17 +628,17 @@ def test_create_from_registered_repository(
 def test_create_constructs_config_manager_once(
     config_dir: Path, template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import jforge.cli.commands.create as create_module
+    import jforge.cli.dependencies as dependencies_module
     from jforge.config.local_config import LocalConfigManager
 
-    original = create_module.LocalConfigManager
+    original = dependencies_module.LocalConfigManager
     constructions: list[int] = []
 
     def counting_local_config_manager(*args: Any, **kwargs: Any) -> LocalConfigManager:
         constructions.append(1)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(create_module, "LocalConfigManager", counting_local_config_manager)
+    monkeypatch.setattr(dependencies_module, "LocalConfigManager", counting_local_config_manager)
     result = CliRunner().invoke(
         app,
         [

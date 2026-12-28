@@ -5,19 +5,14 @@ from typing import Annotated
 import questionary
 import typer
 
+from jforge.cli.dependencies import build_dependencies
 from jforge.cli.prompts.repository.entrypoint import select_registered_repository
-from jforge.cli.prompts.trust import ask_consent
 from jforge.cli.prompts.variables import ask_variables
-from jforge.config.local_config import LocalConfigManager
-from jforge.config.trust import TrustManager
 from jforge.dto.config.repository import RepositoryMeta
 from jforge.exceptions import JForgeException
 from jforge.exceptions.plugins import PluginExecutionException
-from jforge.plugins.runner import PluginRunner
-from jforge.plugins.runtime import PluginRuntime
 from jforge.repository.template.factory import open_repository
 from jforge.service.generation import GenerationService
-from jforge.service.repository_manager import RepositoryManager
 from jforge.template.types import TemplateValues
 
 _NO_REGISTERED_MESSAGE = (
@@ -76,16 +71,12 @@ def create(
     Создать проект из шаблона
     """
     preset = _parse_set_values(set_values)
-    config_manager = LocalConfigManager()
-    service = GenerationService(RepositoryManager(config_manager))
-    runner = PluginRunner(
-        PluginRuntime(),
-        TrustManager(config_manager.data_dir),
-        consent=ask_consent,
-    )
+    deps = build_dependencies()
+    service = deps.generation_service
+    runner = deps.plugin_runner
     try:
         meta = _resolve_meta(service, template)
-        with open_repository(meta, config_manager.data_dir) as tpl:
+        with open_repository(meta, deps.config_manager.data_dir) as tpl:
             specs = service.get_variable_specs(tpl)
             values = ask_variables(specs, preset)
             values = service.resolve_values(specs, values)

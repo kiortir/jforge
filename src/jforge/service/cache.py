@@ -54,7 +54,16 @@ def _rmtree_force(path: Path) -> None:
 
 def _dir_size(path: Path) -> int:
     """Return the total size in bytes of all files under ``path``."""
-    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+    total = 0
+    for item in path.rglob("*"):
+        if not item.is_file():
+            continue
+        try:
+            total += item.stat().st_size
+        except OSError:
+            # The file vanished mid-scan; skip it from the size sum.
+            continue
+    return total
 
 
 def _parse_uuid(key: str) -> UUID | None:

@@ -1,3 +1,4 @@
+import errno
 import os
 import stat
 from pathlib import Path
@@ -110,6 +111,39 @@ def test_list_entries_ignores_junk_directory(tmp_path: Path) -> None:
     assert len(entries) == 1
     assert entries[0].id == git_cache_id(url)
     assert junk.exists()  # listing never deletes anything
+
+
+def test_list_entries_survives_file_vanishing_mid_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file vanishing between is_file() and stat() is skipped, not a crash.
+
+    Deterministic: ``Path.stat`` is patched to raise ``FileNotFoundError`` for
+    one file only when called as ``item.stat()`` (default ``follow_symlinks``),
+    while ``is_file()``'s internal ``stat(follow_symlinks=False)`` still sees a
+    regular file — so the vanishing happens exactly at the guarded call.
+    """
+    url = "https://example.com/repo.git"
+    entry = _make_entry(tmp_path / "data", url, None)
+    _ = (entry / "keep.bin").write_bytes(b"x" * 5)
+    ghost = entry / "ghost.bin"
+    _ = ghost.write_bytes(b"y" * 7)
+
+    real_stat = Path.stat
+
+    def flaky_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if path.name == "ghost.bin" and follow_symlinks:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+        return real_stat(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", flaky_stat)
+
+    entries = CacheManager(tmp_path / "data").list_entries()
+
+    assert len(entries) == 1
+    assert entries[0].id == git_cache_id(url)
+    # Partial size: keep.bin plus the marker; ghost.bin is skipped by the guard.
+    assert entries[0].size_bytes == 5 + marker_path(entry).stat().st_size
 
 
 def test_clean_all_removes_everything_and_returns_count(tmp_path: Path) -> None:

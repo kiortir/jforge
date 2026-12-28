@@ -1,12 +1,13 @@
 import typer
 
-from jforge.cli.commands import trust
+from jforge.cli.commands import cache, trust
 from jforge.cli.commands.create import create
 
 app = typer.Typer(name="jforge", help="Java microservice generator")
 
 app.add_typer(trust.app, name="trust", help="Управлять доверием к шаблонам с кодом")
-app.command()(create)
+app.add_typer(cache.app, name="cache", help="Управлять кэшем шаблонов")
+_ = app.command()(create)
 
 
 def main() -> None:

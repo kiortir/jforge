@@ -17,6 +17,10 @@ class TrustManager:
         self._store: TrustStore | None = None
 
     @property
+    def data_dir(self) -> Path:
+        return self._dir
+
+    @property
     def store(self) -> TrustStore:
         # Unlike LocalConfigManager's live property this returns a defensive
         # copy on purpose: mutating the result must never touch persisted

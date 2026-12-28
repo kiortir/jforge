@@ -55,3 +55,12 @@ def test_dependencies_is_frozen(config_dir: Path) -> None:
 
     with pytest.raises(AttributeError):
         setattr(deps, "config_manager", LocalConfigManager())
+
+
+def test_trust_manager_shares_config_data_dir(config_dir: Path) -> None:
+    del config_dir
+
+    deps = build_dependencies()
+
+    # trust.json must live in the same data dir as config.json.
+    assert deps.trust_manager.data_dir == deps.config_manager.data_dir

@@ -11,79 +11,14 @@ from jforge.cli.prompts.variables import ask_variables
 from jforge.config.local_config import LocalConfigManager
 from jforge.config.trust import TrustManager
 from jforge.dto.config.repository import RepositoryMeta
-from jforge.exceptions.manifest import (
-    IllegalManifestExtensionException,
-    InvalidManifestException,
-    MultipleManifestException,
-    NoManifestException,
-)
-from jforge.exceptions.plugins import (
-    PluginExecutionException,
-    PluginLintException,
-    PluginNetworkUnavailableException,
-    PluginProtocolException,
-    UntrustedPluginException,
-)
-from jforge.exceptions.prompt import (
-    ComputedVariablePresetException,
-    InvalidPresetValueException,
-    MissingVariableValueException,
-    UnknownVariableException,
-    WhenExcludedVariablePresetException,
-)
-from jforge.exceptions.repository import (
-    RepositoryBranchCheckoutException,
-    RepositoryCloneException,
-    TemplateSourceNotFoundException,
-)
-from jforge.exceptions.template import (
-    ComputedCycleException,
-    ComputedRenderException,
-    DestinationInsideTemplateSourceException,
-    DestinationNotEmptyException,
-    InvalidTemplateSourceException,
-    MavenExtraMissingException,
-    MavenResolutionException,
-    NoSourceDirException,
-    TemplateRenderException,
-    WhenEvaluationException,
-)
+from jforge.exceptions import JForgeException
+from jforge.exceptions.plugins import PluginExecutionException
 from jforge.plugins.runner import PluginRunner
 from jforge.plugins.runtime import PluginRuntime
 from jforge.repository.template.factory import open_repository
 from jforge.service.generation import GenerationService
 from jforge.service.repository_manager import RepositoryManager
 from jforge.template.types import TemplateValues
-
-_DOMAIN_EXCEPTIONS = (
-    NoManifestException,
-    MultipleManifestException,
-    InvalidManifestException,
-    IllegalManifestExtensionException,
-    InvalidTemplateSourceException,
-    DestinationInsideTemplateSourceException,
-    DestinationNotEmptyException,
-    TemplateRenderException,
-    ComputedCycleException,
-    ComputedRenderException,
-    MavenExtraMissingException,
-    MavenResolutionException,
-    WhenEvaluationException,
-    NoSourceDirException,
-    TemplateSourceNotFoundException,
-    RepositoryCloneException,
-    RepositoryBranchCheckoutException,
-    UnknownVariableException,
-    MissingVariableValueException,
-    ComputedVariablePresetException,
-    InvalidPresetValueException,
-    WhenExcludedVariablePresetException,
-    PluginLintException,
-    PluginExecutionException,
-    PluginProtocolException,
-    PluginNetworkUnavailableException,
-    UntrustedPluginException,
-)
 
 _NO_REGISTERED_MESSAGE = (
     "Нет зарегистрированных репозиториев шаблонов. Добавьте их командой: jforge repo add"
@@ -184,7 +119,7 @@ def create(
             except PluginExecutionException as exc:
                 typer.echo(f"Проект создан, но пост-хук упал: {exc}")
                 raise typer.Exit(1)
-    except _DOMAIN_EXCEPTIONS as exc:
+    except JForgeException as exc:
         typer.echo(str(exc))
         raise typer.Exit(1)
     except KeyboardInterrupt:

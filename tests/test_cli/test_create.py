@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 import jforge.cli.commands.create as create_module
+from jforge.exceptions import JForgeException
 from jforge.exceptions.manifest import (
     IllegalManifestExtensionException,
     InvalidManifestException,
@@ -894,3 +895,65 @@ def test_domain_exception_is_echoed_and_exits_1(
     )
     assert result.exit_code == 1
     assert str(exc) in result.output
+
+
+def test_fresh_domain_exception_is_caught_without_tuple_maintenance(
+    config_dir: Path,
+    template: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new JForgeException subclass must exit 1 even though no tuple lists it."""
+
+    del config_dir
+
+    class UnregisteredDomainException(JForgeException): ...
+
+    def raiser(*_args: object, **_kwargs: object) -> NoReturn:
+        raise UnregisteredDomainException("свежее доменное исключение")
+
+    monkeypatch.setattr(create_module, "open_repository", raiser)
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(tmp_path / "dest"),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "свежее доменное исключение" in result.output
+
+
+def test_non_domain_runtime_error_propagates(
+    config_dir: Path,
+    template: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Builtin errors are programming defects: they must not be reported as domain failures."""
+
+    del config_dir
+
+    def raiser(*_args: object, **_kwargs: object) -> NoReturn:
+        raise RuntimeError("внутренняя ошибка")
+
+    monkeypatch.setattr(create_module, "open_repository", raiser)
+    result = CliRunner().invoke(
+        app,
+        [
+            "create",
+            str(template),
+            str(tmp_path / "dest"),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=1",
+        ],
+    )
+    assert isinstance(result.exception, RuntimeError)
+    assert "внутренняя ошибка" not in result.output

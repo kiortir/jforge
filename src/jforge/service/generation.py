@@ -1,17 +1,10 @@
 import re
 from pathlib import Path
-from uuid import NAMESPACE_URL, UUID, uuid5
 
-from jforge.dto.config.repository import (
-    GitRepositoryMeta,
-    LocalRepositoryMeta,
-    RepositoryMeta,
-)
+from jforge.dto.config.repository import GitRepositoryMeta
 from jforge.dto.template.manifest import TemplateVariable
-from jforge.exceptions.template import (
-    DestinationInsideTemplateSourceException,
-    InvalidTemplateSourceException,
-)
+from jforge.exceptions.template import InvalidTemplateSourceException
+from jforge.service.cache import git_cache_id, split_url_branch
 from jforge.template.computed import resolve_computed
 from jforge.template.maven import resolve_maven
 from jforge.template.renderer import render_template
@@ -27,23 +20,15 @@ def _looks_like_git_url(arg: str) -> bool:
     return arg.startswith(_URL_SCHEMES) or bool(_SCP_LIKE_URL.match(arg))
 
 
-def _direct_source_id(identity: str) -> UUID:
-    return uuid5(NAMESPACE_URL, identity)
-
-
-def _git_source_identity(url: str, branch: str | None) -> str:
-    return url if branch is None else f"{url}#{branch}"
-
-
 class GenerationService:
-    def resolve_template_meta(self, arg: str) -> RepositoryMeta:
-        if Path(arg).is_dir():
-            identity = str(Path(arg).resolve())
-            return LocalRepositoryMeta(id=_direct_source_id(identity), path=Path(arg))
-        if _looks_like_git_url(arg):
-            identity = _git_source_identity(arg, branch=None)
-            return GitRepositoryMeta(id=_direct_source_id(identity), url=arg)
-        raise InvalidTemplateSourceException(arg)
+    def resolve_template_meta(self, arg: str) -> GitRepositoryMeta:
+        try:
+            url, branch = split_url_branch(arg)
+        except ValueError:
+            raise InvalidTemplateSourceException(arg) from None
+        if not _looks_like_git_url(url):
+            raise InvalidTemplateSourceException(arg)
+        return GitRepositoryMeta(id=git_cache_id(url, branch), url=url, branch=branch)
 
     def get_variable_specs(self, template: ProjectTemplate) -> list[TemplateVariable]:
         return list(template.manifest.variables)
@@ -61,14 +46,6 @@ class GenerationService:
         values.update(resolve_computed(specs, values))
         active_specs = filter_when(specs, values)
         return resolve_maven(active_specs, values)
-
-    def ensure_dest_not_in_source(self, meta: RepositoryMeta, dest: Path) -> None:
-        if not isinstance(meta, LocalRepositoryMeta):
-            return
-        source = meta.path.resolve()
-        dest_resolved = Path(dest).resolve()
-        if dest_resolved == source or source in dest_resolved.parents:
-            raise DestinationInsideTemplateSourceException(dest, meta.path)
 
     def generate(self, template_path: Path, values: TemplateValues, dest: Path) -> Path:
         return render_template(template_path, dest, values)

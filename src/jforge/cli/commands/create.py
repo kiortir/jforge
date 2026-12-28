@@ -34,7 +34,9 @@ def _resolve_dest(dest: Path | None) -> Path:
 
 
 def create(
-    template: Annotated[str, typer.Argument(help="Путь к шаблону или git URL")],
+    template: Annotated[
+        str, typer.Option("--template", help="Git URL шаблона, опционально url#branch")
+    ],
     dest: Annotated[Path | None, typer.Argument(help="Папка нового проекта")] = None,
     set_values: Annotated[list[str] | None, typer.Option("--set", help="KEY=VALUE")] = None,
     # Declared in Task 10; consumed by the plugin runner wiring (Task 13).
@@ -69,7 +71,6 @@ def create(
                 interactive=sys.stdin.isatty(),
             )
             dest_path = _resolve_dest(dest)
-            service.ensure_dest_not_in_source(meta, dest_path)
             result = service.generate(tpl.path, values, dest_path)
             # The post-hook seam stays inside the with block: repositories
             # yield a temporary template copy that is removed on exit. The

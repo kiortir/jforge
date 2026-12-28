@@ -34,7 +34,6 @@ from jforge.exceptions.repository import RepositoryCloneException
 from jforge.exceptions.template import (
     ComputedCycleException,
     ComputedRenderException,
-    DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
     MavenExtraMissingException,
@@ -58,6 +57,13 @@ class FakePath:
         return str(self._dest)
 
 
+def _accept_any_git_url(_url: str) -> bool:
+    # Ruling: production resolve stays git-URL-only (local paths are rejected).
+    # These tests drive the full create pipeline through local bare remotes, so
+    # only the URL heuristic is accepted per-test at this seam.
+    return True
+
+
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def fake_user_data_dir(app_name: str) -> str:
@@ -68,24 +74,46 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def template(tmp_path: Path) -> Path:
-    root = tmp_path / "template"
-    root.mkdir()
-    (root / "manifest.yml").write_text(
-        "meta:\n"
-        "  name: demo\n"
-        "variables:\n"
-        "  - name: service_name\n"
-        "    prompt: Название сервиса\n"
-        "  - name: port\n"
-        '    default: "8080"\n',
-        encoding="utf-8",
+def template(
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Bare local remote holding the demo template; ``str(bare)`` plays the git URL."""
+    work = tmp_path / "work"
+    bare = tmp_path / "bare.git"
+    make_bare_remote(
+        work,
+        bare,
+        {
+            "manifest.yml": (
+                "meta:\n"
+                "  name: demo\n"
+                "variables:\n"
+                "  - name: service_name\n"
+                "    prompt: Название сервиса\n"
+                "  - name: port\n"
+                '    default: "8080"\n'
+            ),
+            "src/{{ service_name }}/app.py": "port={{ port }}\n",
+        },
     )
-    (root / "src" / "{{ service_name }}").mkdir(parents=True)
-    (root / "src" / "{{ service_name }}" / "app.py").write_text(
-        "port={{ port }}\n", encoding="utf-8"
-    )
-    return root
+    monkeypatch.setattr("jforge.service.generation._looks_like_git_url", _accept_any_git_url)
+    return bare
+
+
+def _bare_template(
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    files: dict[str, str],
+) -> Path:
+    """Build a bare remote from ``files`` and accept it at the URL-heuristic seam."""
+    work = tmp_path / "work"
+    bare = tmp_path / "bare.git"
+    make_bare_remote(work, bare, files)
+    monkeypatch.setattr("jforge.service.generation._looks_like_git_url", _accept_any_git_url)
+    return bare
 
 
 class FakeRuntime:
@@ -159,37 +187,6 @@ class _InteractiveSys:
         self.stdin = _InteractiveStdin()
 
 
-def _write_computed_template(root: Path) -> None:
-    (root / "manifest.yml").write_text(
-        "meta:\n"
-        "  name: demo\n"
-        "variables:\n"
-        "  - name: group_id\n"
-        "  - name: group_path\n"
-        "    computed: \"group/{{ group_id | replace('.', '/') }}\"\n",
-        encoding="utf-8",
-    )
-    artifact = root / "src" / "{{ group_path }}" / "app.txt"
-    artifact.parent.mkdir(parents=True)
-    artifact.write_text("group={{ group_path }}\n", encoding="utf-8")
-
-
-def _write_maven_template(root: Path) -> None:
-    (root / "manifest.yml").write_text(
-        "meta:\n"
-        "  name: demo\n"
-        "variables:\n"
-        "  - name: spring_web\n"
-        "    type: maven\n"
-        "    artifact: org.springframework:spring-web\n"
-        "    repo: https://example.invalid/m2\n"
-        "    channel: release\n",
-        encoding="utf-8",
-    )
-    (root / "src").mkdir()
-    (root / "src" / "build.txt").write_text("spring_web={{ spring_web }}\n", encoding="utf-8")
-
-
 _COMPUTE_PLUGIN = "\n".join(
     [
         "def compute(values, scratch):",
@@ -205,7 +202,57 @@ _FAILING_POST_PLUGIN = "\n".join(
 )
 
 
-def _write_compute_plugin_template(root: Path) -> None:
+def _computed_template_files() -> dict[str, str]:
+    return {
+        "manifest.yml": (
+            "meta:\n"
+            "  name: demo\n"
+            "variables:\n"
+            "  - name: group_id\n"
+            "  - name: group_path\n"
+            "    computed: \"group/{{ group_id | replace('.', '/') }}\"\n"
+        ),
+        "src/{{ group_path }}/app.txt": "group={{ group_path }}\n",
+    }
+
+
+def _maven_template_files() -> dict[str, str]:
+    return {
+        "manifest.yml": (
+            "meta:\n"
+            "  name: demo\n"
+            "variables:\n"
+            "  - name: spring_web\n"
+            "    type: maven\n"
+            "    artifact: org.springframework:spring-web\n"
+            "    repo: https://example.invalid/m2\n"
+            "    channel: release\n"
+        ),
+        "src/build.txt": "spring_web={{ spring_web }}\n",
+    }
+
+
+def _when_broken_template_files() -> dict[str, str]:
+    return {
+        "manifest.yml": (
+            "meta:\n"
+            "  name: demo\n"
+            "variables:\n"
+            "  - name: required_services\n"
+            "    kind: multiselect\n"
+            "    options: [a]\n"
+            "  - name: spring_web\n"
+            "    type: maven\n"
+            "    artifact: org.springframework:spring-web\n"
+            "    repo: https://example.invalid/m2\n"
+            "    channel: release\n"
+            "    when: \"'a' in nope\"\n"
+        ),
+        "src/build.txt": "spring_web={{ spring_web }}\n",
+    }
+
+
+def _compute_plugin_template_files() -> dict[str, str]:
     manifest = "\n".join(
         [
             "meta:",
@@ -217,14 +264,14 @@ def _write_compute_plugin_template(root: Path) -> None:
             "    entrypoints: [compute]",
         ]
     )
-    (root / "manifest.yml").write_text(manifest + "\n", encoding="utf-8")
-    (root / "plugins").mkdir()
-    (root / "plugins" / "hooks.py").write_text(_COMPUTE_PLUGIN + "\n", encoding="utf-8")
-    (root / "src").mkdir()
-    (root / "src" / "hello.txt").write_text("{{ greeting }}\n", encoding="utf-8")
+    return {
+        "manifest.yml": manifest + "\n",
+        "plugins/hooks.py": _COMPUTE_PLUGIN + "\n",
+        "src/hello.txt": "{{ greeting }}\n",
+    }
 
 
-def _write_post_plugin_template(root: Path) -> None:
+def _post_plugin_template_files() -> dict[str, str]:
     manifest = "\n".join(
         [
             "meta:",
@@ -236,18 +283,27 @@ def _write_post_plugin_template(root: Path) -> None:
             "    entrypoints: [after_generate]",
         ]
     )
-    (root / "manifest.yml").write_text(manifest + "\n", encoding="utf-8")
-    (root / "plugins").mkdir()
-    (root / "plugins" / "post.py").write_text(_FAILING_POST_PLUGIN + "\n", encoding="utf-8")
-    (root / "src").mkdir()
-    (root / "src" / "hello.txt").write_text("app={{ app_name }}\n", encoding="utf-8")
+    return {
+        "manifest.yml": manifest + "\n",
+        "plugins/post.py": _FAILING_POST_PLUGIN + "\n",
+        "src/hello.txt": "app={{ app_name }}\n",
+    }
 
 
 def test_create_noninteractive_success(config_dir: Path, template: Path, tmp_path: Path) -> None:
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
         app,
-        ["create", str(template), str(dest), "--set", "service_name=svc", "--set", "port=9000"],
+        [
+            "create",
+            "--template",
+            str(template),
+            str(dest),
+            "--set",
+            "service_name=svc",
+            "--set",
+            "port=9000",
+        ],
     )
     assert result.exit_code == 0, result.output
     assert (dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=9000\n"
@@ -255,25 +311,35 @@ def test_create_noninteractive_success(config_dir: Path, template: Path, tmp_pat
 
 
 def test_direct_creates_reuse_single_cache_entry_and_refresh(
-    config_dir: Path, template: Path, tmp_path: Path
+    config_dir: Path,
+    template: Path,
+    tmp_path: Path,
+    run_git: Callable[..., None],
+    commit_and_push: Callable[..., None],
 ) -> None:
     first_dest = tmp_path / "first"
     second_dest = tmp_path / "second"
     args = ["--set", "service_name=svc", "--set", "port=1"]
 
-    first = CliRunner().invoke(app, ["create", str(template), str(first_dest), *args])
+    first = CliRunner().invoke(
+        app, ["create", "--template", str(template), str(first_dest), *args]
+    )
     assert first.exit_code == 0, first.output
     assert (first_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1\n"
 
-    (template / "src" / "{{ service_name }}" / "app.py").write_text(
-        "port={{ port }} updated\n", encoding="utf-8"
+    push_clone = tmp_path / "push-clone"
+    run_git("clone", str(template), str(push_clone))
+    commit_and_push(
+        push_clone, "src/{{ service_name }}/app.py", "port={{ port }} updated\n", "update app"
     )
-    second = CliRunner().invoke(app, ["create", str(template), str(second_dest), *args])
+    second = CliRunner().invoke(
+        app, ["create", "--template", str(template), str(second_dest), *args]
+    )
     assert second.exit_code == 0, second.output
 
-    cache_entries = list((config_dir / "local").iterdir())
+    cache_entries = list((config_dir / "git").iterdir())
     assert len(cache_entries) == 1
-    assert (second_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1 updated\n"
+    assert (second_dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=1\nport=1 updated\n"
 
 
 def test_create_var_with_default_not_asked(
@@ -281,28 +347,35 @@ def test_create_var_with_default_not_asked(
 ) -> None:
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
-        app, ["create", str(template), str(dest), "--set", "service_name=svc"]
+        app, ["create", "--template", str(template), str(dest), "--set", "service_name=svc"]
     )
     assert result.exit_code == 0, result.output
     assert (dest / "svc" / "app.py").read_text(encoding="utf-8") == "port=8080\n"
 
 
-def test_create_missing_value_without_default_fails(config_dir: Path, tmp_path: Path) -> None:
-    root = tmp_path / "template"
-    root.mkdir()
-    (root / "manifest.yml").write_text(
-        "meta:\n  name: t\nvariables:\n  - name: a\n", encoding="utf-8"
+def test_create_missing_value_without_default_fails(
+    config_dir: Path,
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bare = _bare_template(
+        tmp_path,
+        make_bare_remote,
+        monkeypatch,
+        {
+            "manifest.yml": "meta:\n  name: t\nvariables:\n  - name: a\n",
+            "src/f.txt": "x",
+        },
     )
-    (root / "src").mkdir()
-    (root / "src" / "f.txt").write_text("x", encoding="utf-8")
-    result = CliRunner().invoke(app, ["create", str(root), str(tmp_path / "dest")])
+    result = CliRunner().invoke(app, ["create", "--template", str(bare), str(tmp_path / "dest")])
     assert result.exit_code == 1
     assert "a" in result.output
 
 
 def test_create_malformed_set_flag(config_dir: Path, template: Path, tmp_path: Path) -> None:
     result = CliRunner().invoke(
-        app, ["create", str(template), str(tmp_path / "dest"), "--set", "noequals"]
+        app, ["create", "--template", str(template), str(tmp_path / "dest"), "--set", "noequals"]
     )
     assert result.exit_code == 1
     assert "KEY=VALUE" in result.output
@@ -310,7 +383,7 @@ def test_create_malformed_set_flag(config_dir: Path, template: Path, tmp_path: P
 
 def test_create_unknown_set_variable(config_dir: Path, template: Path, tmp_path: Path) -> None:
     result = CliRunner().invoke(
-        app, ["create", str(template), str(tmp_path / "dest"), "--set", "nope=1"]
+        app, ["create", "--template", str(template), str(tmp_path / "dest"), "--set", "nope=1"]
     )
     assert result.exit_code == 1
     assert "nope" in result.output
@@ -325,6 +398,7 @@ def test_create_accepts_trust_flags(
         app,
         [
             "create",
+            "--template",
             str(template),
             str(dest),
             flag,
@@ -337,61 +411,56 @@ def test_create_accepts_trust_flags(
     assert result.exit_code == 0, result.output
 
 
-def test_create_computed_and_render(config_dir: Path, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    _write_computed_template(root)
+def test_create_computed_and_render(
+    config_dir: Path,
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _computed_template_files())
     dest = tmp_path / "dest"
-    result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "group_id=a.b"])
+    result = CliRunner().invoke(
+        app, ["create", "--template", str(bare), str(dest), "--set", "group_id=a.b"]
+    )
     assert result.exit_code == 0, result.output
     artifact = dest / "group" / "a" / "b" / "app.txt"
     assert artifact.read_text(encoding="utf-8") == "group=group/a/b\n"
 
     rejected = CliRunner().invoke(
-        app, ["create", str(root), str(tmp_path / "other"), "--set", "group_path=x"]
+        app,
+        ["create", "--template", str(bare), str(tmp_path / "other"), "--set", "group_path=x"],
     )
     assert rejected.exit_code == 1
     assert "group_path" in rejected.output
     assert "вычисляется автоматически" in rejected.output
 
 
-def test_create_maven_pinned_skips_network(config_dir: Path, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    _write_maven_template(root)
+def test_create_maven_pinned_skips_network(
+    config_dir: Path,
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _maven_template_files())
     dest = tmp_path / "dest"
-    result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "spring_web=1.2.3"])
+    result = CliRunner().invoke(
+        app, ["create", "--template", str(bare), str(dest), "--set", "spring_web=1.2.3"]
+    )
     assert result.exit_code == 0, result.output
     assert (dest / "build.txt").read_text(encoding="utf-8") == "spring_web=1.2.3\n"
 
 
-def _write_when_broken_template(root: Path) -> None:
-    (root / "manifest.yml").write_text(
-        "meta:\n"
-        "  name: demo\n"
-        "variables:\n"
-        "  - name: required_services\n"
-        "    kind: multiselect\n"
-        "    options: [a]\n"
-        "  - name: spring_web\n"
-        "    type: maven\n"
-        "    artifact: org.springframework:spring-web\n"
-        "    repo: https://example.invalid/m2\n"
-        "    channel: release\n"
-        "    when: \"'a' in nope\"\n",
-        encoding="utf-8",
-    )
-    (root / "src").mkdir()
-    (root / "src" / "build.txt").write_text("spring_web={{ spring_web }}\n", encoding="utf-8")
-
-
-def test_create_when_evaluation_failure_reported(config_dir: Path, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    _write_when_broken_template(root)
+def test_create_when_evaluation_failure_reported(
+    config_dir: Path,
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _when_broken_template_files())
     dest = tmp_path / "dest"
     result = CliRunner().invoke(
-        app, ["create", str(root), str(dest), "--set", "required_services="]
+        app,
+        ["create", "--template", str(bare), str(dest), "--set", "required_services="],
     )
     assert result.exit_code == 1
     assert "Ошибка вычисления условия when" in result.output
@@ -399,11 +468,12 @@ def test_create_when_evaluation_failure_reported(config_dir: Path, tmp_path: Pat
 
 
 def test_create_plugin_end_to_end(
-    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    make_bare_remote: Callable[..., None],
 ) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    _write_compute_plugin_template(root)
+    bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _compute_plugin_template_files())
     runtime = FakeRuntime()
 
     def fake_runtime() -> FakeRuntime:
@@ -414,7 +484,9 @@ def test_create_plugin_end_to_end(
     monkeypatch.setattr(dependencies_module, "ask_consent", consent)
     monkeypatch.setattr(create_module, "sys", _InteractiveSys())
     dest = tmp_path / "dest"
-    result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "app_name=svc"])
+    result = CliRunner().invoke(
+        app, ["create", "--template", str(bare), str(dest), "--set", "app_name=svc"]
+    )
     assert result.exit_code == 0, result.output
     assert (dest / "hello.txt").read_text(encoding="utf-8") == "hello svc\n"
     assert len(consent.calls) == 1
@@ -424,23 +496,29 @@ def test_create_plugin_end_to_end(
     assert len(runtime.calls) == 1
 
 
-def test_create_plugin_non_tty_aborts(config_dir: Path, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    _write_compute_plugin_template(root)
+def test_create_plugin_non_tty_aborts(
+    config_dir: Path,
+    tmp_path: Path,
+    make_bare_remote: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _compute_plugin_template_files())
     dest = tmp_path / "dest"
-    result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "app_name=svc"])
+    result = CliRunner().invoke(
+        app, ["create", "--template", str(bare), str(dest), "--set", "app_name=svc"]
+    )
     assert result.exit_code == 1
     assert "доверие не выдано" in result.output
     assert not dest.exists()
 
 
 def test_post_hook_failure_keeps_project(
-    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    make_bare_remote: Callable[..., None],
 ) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    _write_post_plugin_template(root)
+    bare = _bare_template(tmp_path, make_bare_remote, monkeypatch, _post_plugin_template_files())
 
     def fake_runtime() -> FakeRuntime:
         return FakeRuntime()
@@ -449,7 +527,9 @@ def test_post_hook_failure_keeps_project(
     monkeypatch.setattr(dependencies_module, "ask_consent", ConsentStub("once"))
     monkeypatch.setattr(create_module, "sys", _InteractiveSys())
     dest = tmp_path / "dest"
-    result = CliRunner().invoke(app, ["create", str(root), str(dest), "--set", "app_name=svc"])
+    result = CliRunner().invoke(
+        app, ["create", "--template", str(bare), str(dest), "--set", "app_name=svc"]
+    )
     assert result.exit_code == 1
     assert "пост-хук" in result.output
     assert "post boom" in result.output
@@ -498,6 +578,7 @@ def test_plugin_exception_is_echoed_and_exits_1(
         app,
         [
             "create",
+            "--template",
             str(template),
             str(tmp_path / "dest"),
             "--set",
@@ -515,64 +596,13 @@ def test_create_template_argument_is_required(config_dir: Path, tmp_path: Path) 
     assert result.exit_code != 0
 
 
-def _snapshot(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in root.rglob("*")
-        if path.is_file()
-    }
-
-
-def test_create_dest_inside_source_rejected_and_source_untouched(
-    config_dir: Path, template: Path, tmp_path: Path
-) -> None:
-    before = _snapshot(template)
-    dest = template / "generated"
-    result = CliRunner().invoke(
-        app,
-        ["create", str(template), str(dest), "--set", "service_name=svc", "--set", "port=1"],
-    )
-    assert result.exit_code == 1
-    assert "Целевая папка" in result.output
-    assert str(dest) in result.output
-    assert str(template) in result.output
-    assert not dest.exists()
-    assert _snapshot(template) == before
-
-
-def test_create_dest_equal_to_source_rejected_and_source_untouched(
-    config_dir: Path, template: Path, tmp_path: Path
-) -> None:
-    before_files = _snapshot(template)
-    before_tree = sorted(path.relative_to(template).as_posix() for path in template.rglob("*"))
-    result = CliRunner().invoke(
-        app,
-        [
-            "create",
-            str(template),
-            str(template),
-            "--set",
-            "service_name=svc",
-            "--set",
-            "port=1",
-        ],
-    )
-    assert result.exit_code == 1
-    assert "Целевая папка" in result.output
-    assert "не может совпадать с исходной папкой шаблона" in result.output
-    assert str(template) in result.output
-    assert _snapshot(template) == before_files
-    assert (
-        sorted(path.relative_to(template).as_posix() for path in template.rglob("*")) == before_tree
-    )
-
-
 def test_create_unresolvable_template_source(config_dir: Path, tmp_path: Path) -> None:
     result = CliRunner().invoke(
-        app, ["create", str(tmp_path / "missing-template"), str(tmp_path / "dest")]
+        app,
+        ["create", "--template", str(tmp_path / "missing-template"), str(tmp_path / "dest")],
     )
     assert result.exit_code == 1
-    assert "не является существующей папкой" in result.output
+    assert "не является git URL" in result.output
 
 
 def test_create_dest_prompt_when_dest_omitted(
@@ -587,7 +617,8 @@ def test_create_dest_prompt_when_dest_omitted(
 
     monkeypatch.setattr(questionary, "path", fake_path)
     result = CliRunner().invoke(
-        app, ["create", str(template), "--set", "service_name=svc", "--set", "port=1"]
+        app,
+        ["create", "--template", str(template), "--set", "service_name=svc", "--set", "port=1"],
     )
     assert result.exit_code == 0, result.output
     assert (dest / "svc" / "app.py").exists()
@@ -611,6 +642,7 @@ def test_create_constructs_config_manager_once(
         app,
         [
             "create",
+            "--template",
             str(template),
             str(tmp_path / "dest"),
             "--set",
@@ -634,7 +666,8 @@ def test_create_dest_prompt_cancelled(
     # service_name has no default, so --set is needed to reach the dest prompt.
     monkeypatch.setattr(questionary, "path", raise_keyboard_interrupt)
     result = CliRunner().invoke(
-        app, ["create", str(template), "--set", "service_name=svc", "--set", "port=1"]
+        app,
+        ["create", "--template", str(template), "--set", "service_name=svc", "--set", "port=1"],
     )
     assert result.exit_code == 1
     assert "Отменено" in result.output
@@ -696,13 +729,6 @@ _DOMAIN_EXCEPTION_CASES: tuple[_DomainExceptionCase, ...] = (
         lambda: InvalidTemplateSourceException("нет-источника"),
         GenerationService,
         "resolve_template_meta",
-        False,
-    ),
-    (
-        "DestinationInsideTemplateSourceException",
-        lambda: DestinationInsideTemplateSourceException(Path("dest-путь"), Path("src-путь")),
-        GenerationService,
-        "ensure_dest_not_in_source",
         False,
     ),
     (
@@ -825,6 +851,7 @@ def test_domain_exception_is_echoed_and_exits_1(
         app,
         [
             "create",
+            "--template",
             str(template),
             str(tmp_path / "dest"),
             "--set",
@@ -857,6 +884,7 @@ def test_fresh_domain_exception_is_caught_without_tuple_maintenance(
         app,
         [
             "create",
+            "--template",
             str(template),
             str(tmp_path / "dest"),
             "--set",
@@ -887,6 +915,7 @@ def test_non_domain_runtime_error_propagates(
         app,
         [
             "create",
+            "--template",
             str(template),
             str(tmp_path / "dest"),
             "--set",

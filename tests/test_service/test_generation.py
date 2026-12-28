@@ -1,36 +1,42 @@
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
-from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
+from jforge.dto.config.repository import GitRepositoryMeta
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import WhenExcludedVariablePresetException
 from jforge.exceptions.template import (
     ComputedCycleException,
-    DestinationInsideTemplateSourceException,
     DestinationNotEmptyException,
     InvalidTemplateSourceException,
 )
+from jforge.service.cache import git_cache_id
 from jforge.service.generation import GenerationService
 from jforge.template.template import ProjectTemplate
 
 
 @pytest.fixture
-def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GenerationService:
-    def fake_user_data_dir(_app_name: str) -> str:
-        return str(tmp_path / "data")
-
-    monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
+def service() -> GenerationService:
     return GenerationService()
 
 
-def test_resolve_local_folder(service: GenerationService, tmp_path: Path) -> None:
-    folder = tmp_path / "tpl"
-    folder.mkdir()
-    meta = service.resolve_template_meta(str(folder))
-    assert isinstance(meta, LocalRepositoryMeta)
-    assert meta.path == Path(str(folder))
+@pytest.mark.parametrize(
+    ("arg", "url", "branch"),
+    [
+        ("https://host/repo.git", "https://host/repo.git", None),
+        ("git@host:user/repo.git", "git@host:user/repo.git", None),
+        ("user@host:repo.git", "user@host:repo.git", None),
+        ("https://host/repo.git#dev", "https://host/repo.git", "dev"),
+        ("https://host/repo.git#feature/x", "https://host/repo.git", "feature/x"),
+    ],
+)
+def test_resolve_git_url_and_branch(
+    service: GenerationService, arg: str, url: str, branch: str | None
+) -> None:
+    meta = service.resolve_template_meta(arg)
+    assert isinstance(meta, GitRepositoryMeta)
+    assert meta.url == url and meta.branch == branch
+    assert meta.id == git_cache_id(url, branch)
 
 
 @pytest.mark.parametrize(
@@ -51,38 +57,21 @@ def test_resolve_git_url_forms(service: GenerationService, url: str) -> None:
     assert meta.branch is None
 
 
-def test_resolve_local_folder_uses_deterministic_id(
-    service: GenerationService, tmp_path: Path
-) -> None:
+def test_resolve_rejects_existing_folder(service: GenerationService, tmp_path: Path) -> None:
     folder = tmp_path / "tpl"
     folder.mkdir()
-    meta = service.resolve_template_meta(str(folder))
-    expected = uuid5(NAMESPACE_URL, str(folder.resolve()))
-    assert meta.id == expected
-    assert service.resolve_template_meta(str(folder)).id == expected
+    with pytest.raises(InvalidTemplateSourceException):
+        _ = service.resolve_template_meta(str(folder))
 
 
-def test_resolve_git_url_uses_deterministic_id(service: GenerationService) -> None:
-    url = "https://host/repo.git"
-    meta = service.resolve_template_meta(url)
-    expected = uuid5(NAMESPACE_URL, url)
-    assert meta.id == expected
-    assert service.resolve_template_meta(url).id == expected
+def test_resolve_empty_branch_raises(service: GenerationService) -> None:
+    with pytest.raises(InvalidTemplateSourceException):
+        _ = service.resolve_template_meta("https://host/repo.git#")
 
 
-def test_resolve_dir_check_precedes_url_check(
-    service: GenerationService, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    folder = tmp_path / "existing-dir"
-    folder.mkdir()
-
-    def fake_looks_like_git_url(_arg: str) -> bool:
-        return True
-
-    monkeypatch.setattr("jforge.service.generation._looks_like_git_url", fake_looks_like_git_url)
-    meta = service.resolve_template_meta(str(folder))
-    assert isinstance(meta, LocalRepositoryMeta)
-    assert meta.path == Path(str(folder))
+def test_resolve_non_url_raises(service: GenerationService) -> None:
+    with pytest.raises(InvalidTemplateSourceException):
+        _ = service.resolve_template_meta("not-a-url")
 
 
 def test_resolve_invalid_raises(service: GenerationService, tmp_path: Path) -> None:
@@ -141,49 +130,6 @@ def test_generate_renders(service: GenerationService, tmp_path: Path) -> None:
     dest = tmp_path / "dest"
     assert service.generate(root, {"name": "world"}, dest) == dest
     assert (dest / "hi.txt").read_text(encoding="utf-8") == "Hello world\n"
-
-
-def test_ensure_dest_inside_source_raises(service: GenerationService, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    meta = LocalRepositoryMeta(path=root)
-    dest = root / "generated"
-    with pytest.raises(DestinationInsideTemplateSourceException) as excinfo:
-        service.ensure_dest_not_in_source(meta, dest)
-    message = str(excinfo.value)
-    assert str(dest) in message
-    assert str(root) in message
-
-
-def test_ensure_dest_equal_to_source_raises(service: GenerationService, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    meta = LocalRepositoryMeta(path=root)
-    with pytest.raises(DestinationInsideTemplateSourceException):
-        service.ensure_dest_not_in_source(meta, root)
-
-
-def test_ensure_dest_inside_source_via_dotdot_raises(
-    service: GenerationService, tmp_path: Path
-) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    meta = LocalRepositoryMeta(path=root)
-    with pytest.raises(DestinationInsideTemplateSourceException):
-        service.ensure_dest_not_in_source(meta, root / "other" / ".." / "sub")
-
-
-def test_ensure_dest_outside_source_allowed(service: GenerationService, tmp_path: Path) -> None:
-    root = tmp_path / "tpl"
-    root.mkdir()
-    meta = LocalRepositoryMeta(path=root)
-    service.ensure_dest_not_in_source(meta, tmp_path / "dest")
-    service.ensure_dest_not_in_source(meta, tmp_path / "tpl-other")
-
-
-def test_ensure_dest_guard_skips_git_meta(service: GenerationService, tmp_path: Path) -> None:
-    meta = GitRepositoryMeta(url="https://host/repo.git")
-    service.ensure_dest_not_in_source(meta, tmp_path / "dest")
 
 
 def test_generate_non_empty_dest_raises(service: GenerationService, tmp_path: Path) -> None:

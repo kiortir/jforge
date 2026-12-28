@@ -12,3 +12,6 @@ wheels/
 # Import Linter graph cache (created by standalone lint-imports)
 .import_linter_cache/
 
+# Superpowers plan-execution scratch (ledgers, briefs)
+.superpowers/
+

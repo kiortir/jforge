@@ -13,7 +13,7 @@ def split_url_branch(arg: str) -> tuple[str, str | None]:
         return arg, None
     url, branch = parts
     if not branch:
-        msg = f"Empty branch name after '#': {arg!r}"
+        msg = f"Пустое имя ветки после '#': {arg!r}"
         raise ValueError(msg)
     return url, branch
 

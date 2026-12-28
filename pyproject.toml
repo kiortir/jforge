@@ -1,12 +1,20 @@
 [project]
 name = "jforge"
 version = "0.1.0"
-description = "Add your description here"
+description = "Bootstrap new projects from ready-made templates"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "kiortir", email = "kiortir@yandex.ru" }
 ]
 requires-python = ">=3.14"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Code Generators",
+]
 dependencies = [
     "jinja2>=3.1.6",
     "keyring>=25.0",

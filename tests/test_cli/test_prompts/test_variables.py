@@ -1,7 +1,8 @@
 import questionary
 import pytest
 
-from jforge.cli.prompts.variables import _validate_multiselect_value, ask_variables
+from jforge.cli.prompts.variables import ask_variables
+from jforge.cli.prompts.variables.ask_variables import _validate_multiselect_value
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import (
     ComputedVariablePresetException,

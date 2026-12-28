@@ -16,8 +16,8 @@ generates a project from it.
 - **CLI:** typer (+ rich), interactive prompts via questionary
 - **Data models:** pydantic v2, pydantic-settings
 - **Git:** the user's system `git` CLI (invoked via `subprocess`; authentication
-  is delegated to the user's git - credential helpers, ssh-agent, `.ssh/config`)
-- **Secrets:** none - jforge stores no credentials
+  is delegated to the user's git — credential helpers, ssh-agent, `.ssh/config`)
+- **Secrets:** none — jforge stores no credentials
 - **Paths:** platformdirs (OS-correct data dirs)
 - **Logging:** loguru
 - **Templating:** jinja2

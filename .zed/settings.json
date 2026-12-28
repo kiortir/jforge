@@ -1,0 +1,13 @@
+// basedpyright is pinned to the binary from the project venv (dev dependency
+// basedpyright): otherwise zed pulls its own langserver version and drifts
+// away from the CLI run. Windows layout of the uv venv (.venv/Scripts).
+{
+  "lsp": {
+    "basedpyright": {
+      "binary": {
+        "path": ".venv/Scripts/basedpyright-langserver.exe",
+        "arguments": ["--stdio"]
+      }
+    }
+  }
+}

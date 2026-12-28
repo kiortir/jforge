@@ -1,0 +1,103 @@
+// basedpyright (движок редактора и CLI `uv run basedpyright`) читает этот конфиг
+// и работает в своём дефолтном драконовском режиме `recommended` — планка
+// типизации проекта: репо держится на 0 errors (файлы правок гоняются на 0/0).
+//
+// ЕДИНЫЙ источник pyright-настроек — не дублировать их в pyproject.toml.
+// Конфиг портирован из ~/projects/spark-fastapi.
+//
+// Для tests — полный pyright strict: каждое выражение обязано иметь известный
+// тип, все аннотации на месте. "typeCheckingMode": "strict" внутри
+// executionEnvironments этой версией pyright не поддерживается, поэтому
+// strict-набор перечислен явно — ВСЕ правила из колонки strict=error официальной
+// таблицы (в spark-fastapi он дополнен точечными отключениями false-positive
+// factory_boy/pytest — jforge их не использует, поэтому набор здесь чистый strict).
+{
+  // failOnWarnings=false — паритет с наблюдаемым поведением spark-fastapi: CLI-гейт
+  // (pre-commit/CI) падает только на errors; warnings не валят прогон, но дисциплина
+  // «правимые файлы на 0/0» остаётся (0 errors и 0 warnings в touched-файлах).
+  // basedpyright в default-режиме `recommended` включает failOnWarnings=true,
+  // из-за чего CLI выходит с ненулевым кодом при любом warning.
+  "failOnWarnings": false,
+  // "src" — корень импортов пакета (uv_build src-layout), находится auto-detect'ом.
+  // Ручной probe-скрипт wasmtime-рантайма (dev-инструмент, не продукт и не тест):
+  // стабы wasmtime частично Unknown, разметка вызовов шумит без ценности типизации —
+  // исключён из проверки (та же политика, что в spark-fastapi для dev-скриптов).
+  "ignore": ["scripts/probe_wasi.py"],
+  "executionEnvironments": [
+    {
+      "root": "tests",
+      // Списки — union-инференс: дефолтный join-инференс pyright для гетерогенного
+      // списка даёт list[Unknown], что ложно роняет reportUnknownArgumentType на
+      // varargs-вызовах. basedpyright и так union-инференсит (list[A | B]) —
+      // фиксируется расхождение дефолтов движков в строжайшую сторону.
+      "strictListInference": true,
+      "reportMissingTypeStubs": "error",
+      "reportInvalidTypeForm": "error",
+      "reportAssertAlwaysTrue": "error",
+      "reportInvalidStringEscapeSequence": "error",
+      "reportInvalidTypeVarUse": "error",
+      "reportSelfClsParameterName": "error",
+      "reportUnsupportedDunderAll": "error",
+      "reportUnusedExpression": "error",
+      "reportWildcardImportFromLibrary": "error",
+      "reportAbstractUsage": "error",
+      "reportArgumentType": "error",
+      "reportAssertTypeFailure": "error",
+      "reportAssignmentType": "error",
+      "reportAttributeAccessIssue": "error",
+      "reportCallIssue": "error",
+      "reportGeneralTypeIssues": "error",
+      "reportInconsistentOverload": "error",
+      "reportIndexIssue": "error",
+      "reportInvalidTypeArguments": "error",
+      "reportNoOverloadImplementation": "error",
+      "reportOperatorIssue": "error",
+      "reportOptionalSubscript": "error",
+      "reportOptionalMemberAccess": "error",
+      "reportOptionalCall": "error",
+      "reportOptionalIterable": "error",
+      "reportOptionalContextManager": "error",
+      "reportOptionalOperand": "error",
+      "reportRedeclaration": "error",
+      "reportReturnType": "error",
+      "reportTypedDictNotRequiredAccess": "error",
+      "reportUnboundVariable": "error",
+      "reportUnhashable": "error",
+      "reportUnusedCoroutine": "error",
+      "reportUnusedExcept": "error",
+      "reportFunctionMemberAccess": "error",
+      "reportIncompatibleMethodOverride": "error",
+      "reportOverlappingOverload": "error",
+      "reportPossiblyUnboundVariable": "error",
+      "reportConstantRedefinition": "error",
+      "reportDeprecated": "error",
+      "reportDuplicateImport": "error",
+      "reportInconsistentConstructor": "error",
+      "reportMatchNotExhaustive": "error",
+      "reportMissingParameterType": "error",
+      "reportMissingTypeArgument": "error",
+      "reportPrivateUsage": "error",
+      "reportTypeCommentUsage": "error",
+      "reportUnknownArgumentType": "error",
+      "reportUnknownLambdaType": "error",
+      "reportUnknownMemberType": "error",
+      "reportUnknownParameterType": "error",
+      "reportUnknownVariableType": "error",
+      "reportUnnecessaryCast": "error",
+      "reportUnnecessaryComparison": "error",
+      "reportUnnecessaryContains": "error",
+      "reportUnnecessaryIsInstance": "error",
+      "reportUnusedClass": "error",
+      "reportUnusedImport": "error",
+      "reportUnusedFunction": "error",
+      "reportUnusedVariable": "error",
+      "reportUntypedBaseClass": "error",
+      "reportUntypedClassDecorator": "error",
+      "reportUntypedFunctionDecorator": "error",
+      "reportUntypedNamedTuple": "error"
+    },
+    {
+      "root": "src"
+    }
+  ]
+}

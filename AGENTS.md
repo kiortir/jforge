@@ -31,6 +31,11 @@ uv run python -m jforge.main   # run via module entry point
 uvx --from . jforge            # run without installing into the project environment
 uv run pytest                  # run tests, incl. import-linter architecture contracts
 uv run lint-imports            # check architecture contracts only
+uv run ruff check .            # lint (append --fix for autofixes)
+uv run ruff format .           # formatting (single command, no config file)
+uv run basedpyright            # type checker #1 (CLI gate: 0 errors)
+uv run ty check                # type checker #2 (second opinion)
+uv run pre-commit run --all-files  # run every quality gate at once
 uv sync                        # install dependencies
 ```
 
@@ -88,6 +93,15 @@ See `docs/architecture/overview.md` for responsibilities and dependency rules.
 - **Tests mirror `src/`.** Unit tests under `tests/` replicate the package
   structure; run `uv run pytest` before considering work done. The suite
   includes the architecture contract check (tests/test_architecture/).
+- **Lint configs are split by tool.** Ruff settings live in `pyproject.toml`
+  (`[tool.ruff]`); ty settings live in `pyproject.toml` (`[tool.ty.src]`);
+  basedpyright settings live ONLY in `pyrightconfig.json` — it is the single
+  source for both the editor plugin and the CLI; never duplicate them into
+  `pyproject.toml`. The basedpyright CLI gate falls on 0 errors
+  (`failOnWarnings: false`); the editing discipline is stricter: files you
+  touch should end at 0 errors AND 0 warnings. Tests run under the strict
+  rule list of the `tests` execution environment. All gates run as local
+  pre-commit hooks (`.pre-commit-config.yaml`).
 - **Commits follow Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`,
   `chore:`, `refactor:`), matching existing history.
 - **Don't commit secrets.** Credentials live only in the system keyring.

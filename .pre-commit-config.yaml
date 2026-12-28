@@ -1,0 +1,55 @@
+repos:
+  - repo: local
+    hooks:
+      # Incremental: run only on staged .py files (filenames passed through).
+      # `uv run` everywhere (not bare ruff): pre-commit shells run without the
+      # project venv on PATH; uv resolves the locked toolchain instead.
+      - id: ruff-check-imports
+        name: Ruff sort imports
+        entry: uv run ruff check
+        language: system
+        types: [python]
+        args: ["--select", "I", "--fix"]
+
+      - id: ruff-check
+        name: Ruff check
+        entry: uv run ruff check
+        language: system
+        types: [python]
+        args: ["--fix"]
+
+      - id: ruff-format
+        name: Ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+
+      # Whole-project check (config in pyproject [tool.ty.src]); skips commits
+      # without staged .py files. Per-file mode would miss type errors in
+      # unchanged files affected by the change.
+      - id: ty-check
+        name: ty check
+        entry: uv run ty check
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      # Same whole-project policy: basedpyright — editor engine (zed LSP pinned
+      # to the .venv binary via .zed/settings.json), config in pyrightconfig.json
+      # (single source of pyright settings).
+      - id: basedpyright-check
+        name: basedpyright check
+        entry: uv run basedpyright
+        language: system
+        types: [python]
+        pass_filenames: false
+
+      # Ruff A003 misses `def list(...)` without a builtin reference in the
+      # class body — the rule is enforced by this script instead. Needs the
+      # project Python >=3.14 (uv run); the system one may be older.
+      - id: builtin-shadowing
+        name: Forbid def <builtin>
+        entry: uv run python scripts/check_builtin_shadowing.py
+        language: system
+        types: [python]
+        pass_filenames: false

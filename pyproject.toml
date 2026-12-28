@@ -33,9 +33,48 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "basedpyright>=1.40.2",
+    "httpx>=0.28",
     "import-linter>=2.18,<3",
+    "pre-commit>=4.7.0",
     "pytest>=9.1.1",
+    "ruff>=0.17.3",
+    "ty>=0.0.94",
 ]
+
+[tool.ruff]
+line-length = 100
+# Только Python: ruff ≥0.16 подхватывает python-блоки в markdown — архивы
+# docs/superpowers (планы/спеки) не переформатируем и не линтим.
+include = ["*.py", "*.pyi", "*.ipynb"]
+
+[tool.ruff.lint]
+# Состав правил — как в ~/projects/spark-fastapi (§Линтинг src/CONVENTIONS.md)
+select = ["E4", "E7", "E9", "F", "I", "C901", "PLR0915", "A001", "A002", "A003", "T201", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Логирование — только loguru (реэкспорт в jforge.logger)
+"logging".msg = "Используйте loguru: `from jforge.logger import logger`"
+
+[tool.ruff.lint.mccabe]
+# Сервисные методы: декомпозиция
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+# тесты: диагностический вывод допустим
+"tests/**" = ["T201"]
+# CLI-скрипты репозитория
+"scripts/**" = ["T201"]
+# importorskip("httpx") обязан выполниться до импорта httpx-зависимых модулей
+"tests/test_template/test_maven.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
 
 [tool.pytest.ini_options]
 markers = ["network: tests requiring network access"]
@@ -57,4 +96,14 @@ layers = [
     "jforge.dto",
     "jforge.enums | jforge.exceptions | jforge.logger",
 ]
+
+
+# Type checkers: `uv run ty check` + `uv run basedpyright` (both run as
+# pre-commit hooks). ty config lives here; basedpyright's — in
+# pyrightconfig.json (single source, do not duplicate).
+[tool.ty.src]
+# Dev-probe wasmtime script (dev tool, not product, not test): partially
+# Unknown wasmtime stubs make its calls noisy without typing value — same
+# policy as pyrightconfig.json "ignore" for this file.
+exclude = ["scripts/probe_wasi.py"]
 

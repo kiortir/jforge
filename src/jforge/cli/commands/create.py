@@ -6,18 +6,11 @@ import questionary
 import typer
 
 from jforge.cli.dependencies import build_dependencies
-from jforge.cli.prompts.repository.entrypoint import select_registered_repository
 from jforge.cli.prompts.variables import ask_variables
-from jforge.dto.config.repository import RepositoryMeta
 from jforge.exceptions import JForgeException
 from jforge.exceptions.plugins import PluginExecutionException
 from jforge.repository.template.factory import open_repository
-from jforge.service.generation import GenerationService
 from jforge.template.types import TemplateValues
-
-_NO_REGISTERED_MESSAGE = (
-    "Нет зарегистрированных репозиториев шаблонов. Добавьте их командой: jforge repo add"
-)
 
 
 def _parse_set_values(raw_values: list[str] | None) -> TemplateValues:
@@ -31,20 +24,6 @@ def _parse_set_values(raw_values: list[str] | None) -> TemplateValues:
     return preset
 
 
-def _resolve_meta(
-    service: GenerationService,
-    template: str | None,
-) -> RepositoryMeta:
-    """Resolve the template source: explicit argument or registered selection."""
-    if template is not None:
-        return service.resolve_template_meta(template)
-    registered = service.get_registered()
-    if not registered:
-        typer.echo(_NO_REGISTERED_MESSAGE)
-        raise typer.Exit(1)
-    return select_registered_repository(registered)
-
-
 def _resolve_dest(dest: Path | None) -> Path:
     if dest is not None:
         return dest
@@ -55,7 +34,7 @@ def _resolve_dest(dest: Path | None) -> Path:
 
 
 def create(
-    template: Annotated[str | None, typer.Argument(help="Путь к шаблону или git URL")] = None,
+    template: Annotated[str, typer.Argument(help="Путь к шаблону или git URL")],
     dest: Annotated[Path | None, typer.Argument(help="Папка нового проекта")] = None,
     set_values: Annotated[list[str] | None, typer.Option("--set", help="KEY=VALUE")] = None,
     # Declared in Task 10; consumed by the plugin runner wiring (Task 13).
@@ -75,7 +54,7 @@ def create(
     service = deps.generation_service
     runner = deps.plugin_runner
     try:
-        meta = _resolve_meta(service, template)
+        meta = service.resolve_template_meta(template)
         with open_repository(meta, deps.config_manager.data_dir) as tpl:
             specs = service.get_variable_specs(tpl)
             values = ask_variables(specs, preset)

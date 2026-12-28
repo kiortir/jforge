@@ -12,7 +12,6 @@ from jforge.exceptions.template import (
     DestinationInsideTemplateSourceException,
     InvalidTemplateSourceException,
 )
-from jforge.service.repository_manager import RepositoryManager
 from jforge.template.computed import resolve_computed
 from jforge.template.maven import resolve_maven
 from jforge.template.renderer import render_template
@@ -37,12 +36,6 @@ def _git_source_identity(url: str, branch: str | None) -> str:
 
 
 class GenerationService:
-    def __init__(self, repository_manager: RepositoryManager):
-        self.repository_manager = repository_manager
-
-    def get_registered(self) -> tuple[RepositoryMeta, ...]:
-        return self.repository_manager.get_list()
-
     def resolve_template_meta(self, arg: str) -> RepositoryMeta:
         if Path(arg).is_dir():
             identity = str(Path(arg).resolve())

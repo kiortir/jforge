@@ -3,7 +3,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
-from jforge.config.local_config import LocalConfigManager
 from jforge.dto.config.repository import GitRepositoryMeta, LocalRepositoryMeta
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import WhenExcludedVariablePresetException
@@ -14,7 +13,6 @@ from jforge.exceptions.template import (
     InvalidTemplateSourceException,
 )
 from jforge.service.generation import GenerationService
-from jforge.service.repository_manager import RepositoryManager
 from jforge.template.template import ProjectTemplate
 
 
@@ -24,7 +22,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GenerationServic
         return str(tmp_path / "data")
 
     monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
-    return GenerationService(RepositoryManager(LocalConfigManager()))
+    return GenerationService()
 
 
 def test_resolve_local_folder(service: GenerationService, tmp_path: Path) -> None:
@@ -70,12 +68,6 @@ def test_resolve_git_url_uses_deterministic_id(service: GenerationService) -> No
     expected = uuid5(NAMESPACE_URL, url)
     assert meta.id == expected
     assert service.resolve_template_meta(url).id == expected
-
-
-def test_get_registered_round_trip(service: GenerationService, tmp_path: Path) -> None:
-    meta = LocalRepositoryMeta(path=tmp_path / "tpl")
-    service.repository_manager.add(meta)
-    assert service.get_registered() == (meta,)
 
 
 def test_resolve_dir_check_precedes_url_check(

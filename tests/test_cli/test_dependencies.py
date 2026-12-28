@@ -13,7 +13,6 @@ from jforge.config.local_config import LocalConfigManager
 from jforge.config.trust import TrustManager
 from jforge.plugins.runner import PluginRunner
 from jforge.service.generation import GenerationService
-from jforge.service.repository_manager import RepositoryManager
 
 
 @pytest.fixture
@@ -39,13 +38,11 @@ def test_build_dependencies_wires_one_shared_config(config_dir: Path) -> None:
 
     assert isinstance(deps, Dependencies)
     assert isinstance(deps.config_manager, LocalConfigManager)
-    assert isinstance(deps.repository_manager, RepositoryManager)
     assert isinstance(deps.generation_service, GenerationService)
     assert isinstance(deps.trust_manager, TrustManager)
     assert isinstance(deps.plugin_runner, PluginRunner)
     # One config instance flows through every component built from it.
-    assert deps.repository_manager.config_manager is deps.config_manager
-    assert deps.generation_service.repository_manager is deps.repository_manager
+    assert deps.trust_manager.data_dir == deps.config_manager.data_dir
 
 
 def test_dependencies_is_frozen(config_dir: Path) -> None:

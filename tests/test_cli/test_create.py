@@ -30,11 +30,7 @@ from jforge.exceptions.prompt import (
     MissingVariableValueException,
     UnknownVariableException,
 )
-from jforge.exceptions.repository import (
-    RepositoryBranchCheckoutException,
-    RepositoryCloneException,
-    TemplateSourceNotFoundException,
-)
+from jforge.exceptions.repository import RepositoryCloneException
 from jforge.exceptions.template import (
     ComputedCycleException,
     ComputedRenderException,
@@ -514,10 +510,9 @@ def test_plugin_exception_is_echoed_and_exits_1(
     assert str(exc) in result.output
 
 
-def test_create_without_template_and_no_registered(config_dir: Path, tmp_path: Path) -> None:
-    result = CliRunner().invoke(app, ["create"])
-    assert result.exit_code == 1
-    assert "jforge repo add" in result.output
+def test_create_template_argument_is_required(config_dir: Path, tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["create", str(tmp_path / "dest")])
+    assert result.exit_code != 0
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:
@@ -598,33 +593,6 @@ def test_create_dest_prompt_when_dest_omitted(
     assert (dest / "svc" / "app.py").exists()
 
 
-def test_create_from_registered_repository(
-    config_dir: Path, template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import questionary
-
-    from jforge.config.local_config import LocalConfigManager
-    from jforge.dto.config.repository import LocalRepositoryMeta, RepositoryMeta
-    from jforge.service.repository_manager import RepositoryManager
-
-    meta = LocalRepositoryMeta(path=template)
-    RepositoryManager(LocalConfigManager()).add(meta)
-    dest = tmp_path / "dest"
-
-    def fake_path(*args: object, **kwargs: object) -> FakePath:
-        return FakePath(dest)
-
-    monkeypatch.setattr(questionary, "path", fake_path)
-
-    def fake_select(metas: Sequence[RepositoryMeta]) -> RepositoryMeta:
-        return meta
-
-    monkeypatch.setattr("jforge.cli.commands.create.select_registered_repository", fake_select)
-    result = CliRunner().invoke(app, ["create", "--set", "service_name=svc", "--set", "port=1"])
-    assert result.exit_code == 0, result.output
-    assert (tmp_path / "dest" / "svc" / "app.py").exists()
-
-
 def test_create_constructs_config_manager_once(
     config_dir: Path, template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -660,29 +628,14 @@ def test_create_dest_prompt_cancelled(
 ) -> None:
     import questionary
 
-    from jforge.config.local_config import LocalConfigManager
-    from jforge.dto.config.repository import LocalRepositoryMeta
-    from jforge.service.repository_manager import RepositoryManager
-
-    meta = LocalRepositoryMeta(path=template)
-    RepositoryManager(LocalConfigManager()).add(meta)
-
-    class FakeSelect:
-        def __init__(self, message: object, **kwargs: object) -> None:
-            pass
-
-        def ask(self) -> LocalRepositoryMeta:
-            return meta
-
     def raise_keyboard_interrupt(*args: object, **kwargs: object) -> NoReturn:
         raise KeyboardInterrupt()
 
-    def fake_select(*args: object, **kwargs: object) -> FakeSelect:
-        return FakeSelect(*args, **kwargs)
-
-    monkeypatch.setattr(questionary, "select", fake_select)
+    # service_name has no default, so --set is needed to reach the dest prompt.
     monkeypatch.setattr(questionary, "path", raise_keyboard_interrupt)
-    result = CliRunner().invoke(app, ["create", "--set", "service_name=svc", "--set", "port=1"])
+    result = CliRunner().invoke(
+        app, ["create", str(template), "--set", "service_name=svc", "--set", "port=1"]
+    )
     assert result.exit_code == 1
     assert "Отменено" in result.output
 
@@ -802,22 +755,8 @@ _DOMAIN_EXCEPTION_CASES: tuple[_DomainExceptionCase, ...] = (
         False,
     ),
     (
-        "TemplateSourceNotFoundException",
-        lambda: TemplateSourceNotFoundException(Path("нет-папки")),
-        create_module,
-        "open_repository",
-        True,
-    ),
-    (
         "RepositoryCloneException",
         lambda: RepositoryCloneException("https://example.invalid/repo.git"),
-        create_module,
-        "open_repository",
-        True,
-    ),
-    (
-        "RepositoryBranchCheckoutException",
-        lambda: RepositoryBranchCheckoutException("main", "https://example.invalid/repo.git"),
         create_module,
         "open_repository",
         True,

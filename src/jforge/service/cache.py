@@ -90,8 +90,9 @@ class CacheManager:
         children = self._child_dirs()
         for path in children:
             _rmtree_force(path)
-        if children:
-            _rmtree_force(self._namespace)
+        # Unconditional: junk-only or empty namespaces must not survive either
+        # (a missing namespace is a no-op).
+        _rmtree_force(self._namespace)
         return len(children)
 
     def clean_one(self, key: str) -> int:

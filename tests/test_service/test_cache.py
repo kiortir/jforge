@@ -122,6 +122,25 @@ def test_clean_all_removes_everything_and_returns_count(tmp_path: Path) -> None:
     assert not (data_dir / "git").exists()
 
 
+def test_clean_all_removes_junk_only_namespace_and_returns_zero(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    junk = data_dir / "git" / "not-a-uuid"
+    junk.mkdir(parents=True)
+    _ = (junk / "junk.bin").write_bytes(b"junk")
+
+    assert CacheManager(data_dir).clean_all() == 0  # junk is not an entry
+
+    assert not junk.exists()
+    assert not (data_dir / "git").exists()  # "Кэш очищен" leaves no junk behind
+
+
+def test_clean_all_without_namespace_returns_zero(tmp_path: Path) -> None:
+    manager = CacheManager(tmp_path / "data")
+
+    assert manager.clean_all() == 0
+    assert not (tmp_path / "data" / "git").exists()
+
+
 def test_clean_all_removes_readonly_files(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     entry = _make_entry(data_dir, "https://example.com/ro.git", None)

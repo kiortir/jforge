@@ -1,4 +1,4 @@
-from jforge.config.local_config import LocalConfigManager
+from jforge.config.app_dirs import AppDirs
 from jforge.config.trust import TrustManager
 
-__all__ = ["LocalConfigManager", "TrustManager"]
+__all__ = ["AppDirs", "TrustManager"]

@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
 import questionary
 import typer
@@ -27,7 +27,7 @@ def _parse_set_values(raw_values: list[str] | None) -> TemplateValues:
 def _resolve_dest(dest: Path | None) -> Path:
     if dest is not None:
         return dest
-    answer = questionary.path("Путь для создания проекта").ask()
+    answer = cast("str | None", questionary.path("Путь для создания проекта").ask())
     if answer is None:
         raise KeyboardInterrupt()
     return Path(answer)
@@ -57,7 +57,7 @@ def create(
     runner = deps.plugin_runner
     try:
         meta = service.resolve_template_meta(template)
-        with open_repository(meta, deps.config_manager.data_dir) as tpl:
+        with open_repository(meta, deps.app_dirs.data_dir) as tpl:
             specs = service.get_variable_specs(tpl)
             values = ask_variables(specs, preset)
             values = service.resolve_values(specs, values)

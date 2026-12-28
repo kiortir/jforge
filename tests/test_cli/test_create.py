@@ -3,7 +3,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType, TracebackType
-from typing import Any, NoReturn
+from typing import NoReturn
 
 import pytest
 from typer.testing import CliRunner
@@ -69,7 +69,7 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     def fake_user_data_dir(app_name: str) -> str:
         return str(tmp_path / "data")
 
-    monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
+    monkeypatch.setattr("jforge.config.app_dirs.user_data_dir", fake_user_data_dir)
     return tmp_path / "data"
 
 
@@ -624,20 +624,20 @@ def test_create_dest_prompt_when_dest_omitted(
     assert (dest / "svc" / "app.py").exists()
 
 
-def test_create_constructs_config_manager_once(
+def test_create_constructs_app_dirs_once(
     config_dir: Path, template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import jforge.cli.dependencies as dependencies_module
-    from jforge.config.local_config import LocalConfigManager
+    del config_dir
 
-    original = dependencies_module.LocalConfigManager
+    from jforge.config.app_dirs import AppDirs
+
     constructions: list[int] = []
 
-    def counting_local_config_manager(*args: Any, **kwargs: Any) -> LocalConfigManager:
+    def counting_app_dirs() -> AppDirs:
         constructions.append(1)
-        return original(*args, **kwargs)
+        return AppDirs()
 
-    monkeypatch.setattr(dependencies_module, "LocalConfigManager", counting_local_config_manager)
+    monkeypatch.setattr("jforge.cli.dependencies.AppDirs", counting_app_dirs)
     result = CliRunner().invoke(
         app,
         [

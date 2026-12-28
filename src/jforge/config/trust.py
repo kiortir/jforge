@@ -12,8 +12,8 @@ class TrustManager:
     """
 
     def __init__(self, data_dir: Path):
-        self._dir = Path(data_dir)
-        self._file = self._dir / "trust.json"
+        self._dir: Path = Path(data_dir)
+        self._file: Path = self._dir / "trust.json"
         self._store: TrustStore | None = None
 
     @property
@@ -22,9 +22,8 @@ class TrustManager:
 
     @property
     def store(self) -> TrustStore:
-        # Unlike LocalConfigManager's live property this returns a defensive
-        # copy on purpose: mutating the result must never touch persisted
-        # state without an explicit remember/revoke call.
+        # Returns a defensive copy on purpose: mutating the result must never
+        # touch persisted state without an explicit remember/revoke call.
         return self._ensure_loaded().model_copy(deep=True)
 
     def _ensure_loaded(self) -> TrustStore:
@@ -38,8 +37,8 @@ class TrustManager:
         return TrustStore()
 
     def _save(self) -> None:
-        self._dir.mkdir(parents=True, exist_ok=True)
-        self._file.write_text(self._ensure_loaded().model_dump_json(indent=2), encoding="utf-8")
+        _ = self._dir.mkdir(parents=True, exist_ok=True)
+        _ = self._file.write_text(self._ensure_loaded().model_dump_json(indent=2), encoding="utf-8")
 
     def is_trusted(self, identity: str, plugin_hash: str) -> bool:
         return any(

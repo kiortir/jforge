@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -11,20 +10,22 @@ from jforge.main import app
 
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    def fake_user_data_dir(app_name: str) -> str:
+    def fake_user_data_dir(_app_name: str) -> str:
         return str(tmp_path / "data")
 
-    monkeypatch.setattr("jforge.config.local_config.user_data_dir", fake_user_data_dir)
+    monkeypatch.setattr("jforge.config.app_dirs.user_data_dir", fake_user_data_dir)
     return tmp_path / "data"
 
 
 def _seed_trust(config_dir: Path, entries: list[TrustEntry]) -> None:
     config_dir.mkdir(parents=True, exist_ok=True)
     store = TrustStore(entries=entries)
-    (config_dir / "trust.json").write_text(store.model_dump_json(), encoding="utf-8")
+    _ = (config_dir / "trust.json").write_text(store.model_dump_json(), encoding="utf-8")
 
 
 def test_trust_list_empty(config_dir: Path) -> None:
+    del config_dir
+
     result = CliRunner().invoke(app, ["trust", "list"])
     assert result.exit_code == 0, result.output
     assert "Доверенных шаблонов нет" in result.output
@@ -52,8 +53,10 @@ def test_trust_revoke_ok(config_dir: Path) -> None:
     result = CliRunner().invoke(app, ["trust", "revoke", identity])
     assert result.exit_code == 0, result.output
     assert f"Доверие отозвано: {identity} (записей: 2)" in result.output
-    remaining = json.loads((config_dir / "trust.json").read_text(encoding="utf-8"))
-    assert remaining["entries"] == []
+    remaining = TrustStore.model_validate_json(
+        (config_dir / "trust.json").read_text(encoding="utf-8")
+    )
+    assert remaining.entries == []
 
 
 def test_trust_revoke_missing_exits_1(config_dir: Path) -> None:

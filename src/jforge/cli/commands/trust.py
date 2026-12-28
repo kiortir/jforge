@@ -1,13 +1,15 @@
+from typing import Annotated
+
 import typer
 
-from jforge.cli.dependencies import build_config_manager
+from jforge.cli.dependencies import build_app_dirs
 from jforge.config import TrustManager
 
 app = typer.Typer()
 
 
 def _build_manager() -> TrustManager:
-    return TrustManager(build_config_manager().data_dir)
+    return TrustManager(build_app_dirs().data_dir)
 
 
 @app.command("list")
@@ -25,7 +27,7 @@ def list_trusted():
 
 @app.command()
 def revoke(
-    identity: str = typer.Argument(help="Идентификатор шаблона"),
+    identity: Annotated[str, typer.Argument(help="Идентификатор шаблона")],
 ):
     """
     Отозвать доверие у шаблона

@@ -41,7 +41,9 @@ def _walk_defined_exceptions() -> dict[str, dict[str, type[BaseException]]]:
 def test_package_walk_finds_domain_exceptions() -> None:
     """The walk must actually see the package's exceptions (guards the walker)."""
     total = sum(len(classes) for classes in _walk_defined_exceptions().values())
-    assert total >= 30
+    # Floor tracks the inventory (27 after the git-only slimming deleted four
+    # repository exceptions); it guards the walker, not the exact count.
+    assert total >= 25
 
 
 def test_every_domain_exception_inherits_root_base() -> None:

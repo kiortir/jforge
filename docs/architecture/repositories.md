@@ -117,7 +117,7 @@ Each `*RepositoryMeta` exposes an `identity` tuple used to detect duplicates:
 | local | `(RepositoryTypeEnum.LOCAL, resolved_path)` |
 
 Two registrations with the same identity are rejected by `RepositoryManager.add`
-(`RepositoryAlreadyExists`).
+(`RepositoryAlreadyExistsException`).
 
 ### Direct-source ids (cache reuse)
 

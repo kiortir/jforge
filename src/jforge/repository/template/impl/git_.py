@@ -1,21 +1,52 @@
+import json
 import shutil
 import tempfile
 from pathlib import Path
 
-import pygit2
-from pygit2.enums import BranchType
-
-from jforge.dto.config.repository import GitCredentials, GitRepositoryMeta
-from jforge.exceptions.repository import (
-    RepositoryBranchCheckoutException,
-    RepositoryCloneException,
-)
-from jforge.git import CredentialKeyring, GitClient
-from jforge.git.resolve import resolve_credentials
+from jforge.dto.config.repository import GitRepositoryMeta
+from jforge.exceptions.repository import RepositoryCloneException
+from jforge.git import GitClient
 from jforge.logger import logger
 from jforge.template.template import ProjectTemplate
 
 from .._abc import TemplateRepository
+
+
+def marker_path(cache_path: Path) -> Path:
+    """Return the cache marker file path for a repository cache entry."""
+    return cache_path / ".git" / "jforge" / "meta.json"
+
+
+def write_marker(cache_path: Path, url: str, branch: str | None) -> None:
+    """Write the cache marker linking a cache entry to its origin."""
+    path = marker_path(cache_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"url": url, "branch": branch}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def read_marker(cache_path: Path) -> tuple[str, str | None] | None:
+    """Read ``(url, branch)`` from the cache marker.
+
+    Returns ``None`` when the marker is missing or unparseable.
+    """
+    try:
+        raw = marker_path(cache_path).read_text(encoding="utf-8")
+    except OSError, ValueError:
+        return None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    url = payload.get("url")
+    branch = payload.get("branch")
+    if not isinstance(url, str):
+        return None
+    if branch is not None and not isinstance(branch, str):
+        return None
+    return url, branch
 
 
 class GitTemplateRepository(TemplateRepository):
@@ -37,10 +68,7 @@ class GitTemplateRepository(TemplateRepository):
         return self.app_folder_path / self.cache_namespace / str(self.meta.id)
 
     def __enter__(self) -> ProjectTemplate:
-        credentials = resolve_credentials(self.meta.auth, CredentialKeyring())
-        self._refresh_cache(credentials)
-        if self.meta.branch is not None:
-            self._checkout_branch(self._cache_path, self.meta.branch)
+        self._refresh_cache()
         self._temp_path = Path(tempfile.mkdtemp())
         try:
             shutil.copytree(
@@ -56,18 +84,23 @@ class GitTemplateRepository(TemplateRepository):
             raise
         return ProjectTemplate(self._temp_path)
 
-    def _refresh_cache(self, credentials: GitCredentials | None) -> None:
+    def _refresh_cache(self) -> None:
         cache_path = self._cache_path
         if (cache_path / ".git").is_dir():
             # Refresh-on-use: update the cache from the remote. On failure the
             # saved cache remains valid and is used as is.
             try:
-                self._git_client.pull(cache_path, credentials)
+                self._git_client.refresh(cache_path)
             except Exception:
                 logger.warning(
                     "Failed to refresh repository cache {url}; using the saved cache",
                     url=self.meta.url,
                 )
+                return
+            # Legacy backfill: caches cloned before cache markers existed get
+            # their marker written on the first successful refresh.
+            if read_marker(cache_path) is None:
+                write_marker(cache_path, self.meta.url, self.meta.branch)
             return
 
         if cache_path.exists():
@@ -75,12 +108,13 @@ class GitTemplateRepository(TemplateRepository):
             # clone left behind): remove it and clone fresh.
             self._remove_path(cache_path)
         try:
-            self._git_client.clone(self.meta.url, cache_path, credentials)
+            self._git_client.clone(self.meta.url, cache_path, branch=self.meta.branch)
+            write_marker(cache_path, self.meta.url, self.meta.branch)
         except BaseException as exc:
             # Drop the partial directory a failed or interrupted clone may have
             # left behind, so the next run sees no cache and re-clones.
             self._remove_path(cache_path)
-            if isinstance(exc, Exception):
+            if isinstance(exc, Exception) and not isinstance(exc, RepositoryCloneException):
                 raise RepositoryCloneException(self.meta.url) from exc
             raise
 
@@ -92,28 +126,6 @@ class GitTemplateRepository(TemplateRepository):
             shutil.rmtree(path, ignore_errors=True)
         elif path.exists():
             path.unlink(missing_ok=True)
-
-    def _checkout_branch(self, cache_path: Path, branch: str) -> None:
-        try:
-            repo = pygit2.Repository(str(cache_path))
-            remote_branch = repo.lookup_branch(f"origin/{branch}", BranchType.REMOTE)
-            if remote_branch is None:
-                # The branch is absent in the remote: stay on the current head.
-                logger.warning(
-                    "Remote branch '{branch}' not found in {url}; staying on current HEAD",
-                    branch=branch,
-                    url=self.meta.url,
-                )
-                return
-            local_branch = repo.lookup_branch(branch, BranchType.LOCAL)
-            commit = remote_branch.peel(pygit2.Commit)
-            if local_branch is None:
-                local_branch = repo.branches.local.create(branch, commit)
-            else:
-                local_branch.set_target(commit.id)
-            repo.checkout(local_branch)
-        except (pygit2.GitError, ValueError) as exc:
-            raise RepositoryBranchCheckoutException(branch, self.meta.url) from exc
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._temp_path is not None:

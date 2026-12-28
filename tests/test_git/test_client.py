@@ -1,20 +1,19 @@
-from collections.abc import Iterator
+"""GitClient tests against offline local bare remotes (system git CLI only)."""
+
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-import pygit2
 import pytest
-from pygit2 import Keypair, RemoteCallbacks, UserPass
 
-from jforge.dto.config.repository import GitCredentials, SshCredentials, TokenCredentials
+from jforge.exceptions.repository import RepositoryCloneException, RepositoryRefreshException
 from jforge.git import GitClient
 
 
-class _CallbacksClient(GitClient):
-    """Test seam exposing GitClient's protected callback factory for direct assertions."""
-
-    def get_callbacks(self, credentials: GitCredentials | None) -> RemoteCallbacks | None:
-        return self._get_callbacks(credentials)
+def _git_stdout(*args: str, cwd: Path | None = None) -> str:
+    """Run the system git CLI and return stripped stdout."""
+    proc = subprocess.run(["git", *args], capture_output=True, text=True, check=True, cwd=cwd)
+    return proc.stdout.strip()
 
 
 @pytest.fixture
@@ -23,94 +22,84 @@ def git_client() -> GitClient:
 
 
 @pytest.fixture
-def sample_repo_url() -> str:
-    return "https://github.com/octocat/Hello-World.git"
+def bare_remote(tmp_path: Path, make_bare_remote: Callable[..., None]) -> Path:
+    """A local bare remote serving a single file."""
+    work = tmp_path / "work"
+    bare = tmp_path / "remote.git"
+    make_bare_remote(work, bare, {"app.txt": "hello\n"})
+    return bare
 
 
-@pytest.fixture
-def token_credentials() -> TokenCredentials:
-    return TokenCredentials(username="user", token="tok")
+def test_clone_creates_repo_with_git_dir(
+    git_client: GitClient, bare_remote: Path, tmp_path: Path
+) -> None:
+    target = tmp_path / "cache"
+    git_client.clone(str(bare_remote), target)
+    assert target.exists()
+    assert (target / ".git").exists()
 
 
-@pytest.fixture
-def ssh_credentials(tmp_path: Path) -> SshCredentials:
-    key_path = tmp_path / "id_rsa"
-    key_path.touch()
-    return SshCredentials(ssh_key_path=key_path)
+def test_clone_branch_checks_out_requested_branch(
+    git_client: GitClient, tmp_path: Path, make_bare_remote: Callable[..., None]
+) -> None:
+    work = tmp_path / "work"
+    bare = tmp_path / "remote.git"
+    make_bare_remote(work, bare, {"app.txt": "dev line\n"}, branch="dev")
+    target = tmp_path / "cache"
+    git_client.clone(str(bare), target, branch="dev")
+    assert _git_stdout("rev-parse", "--abbrev-ref", "HEAD", cwd=target) == "dev"
 
 
-@pytest.fixture
-def local_repo() -> Iterator[Path]:
-    """Create a local git repo for testing"""
-    with TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
-        repo_path = Path(tmpdir) / "test-repo"
-
-        repo = pygit2.init_repository(str(repo_path))
-
-        # Create initial commit
-        sig = pygit2.Signature("Test", "test@test.com")
-        tree = repo.TreeBuilder().write()
-        repo.create_commit("HEAD", sig, sig, "Initial commit", tree, [])
-
-        # Add remote
-        repo.remotes.create("origin", "https://github.com/octocat/Hello-World.git")
-
-        yield repo_path
+def test_clone_branch_with_slash_checks_out(
+    git_client: GitClient, tmp_path: Path, make_bare_remote: Callable[..., None]
+) -> None:
+    work = tmp_path / "work"
+    bare = tmp_path / "remote.git"
+    make_bare_remote(work, bare, {"app.txt": "feature line\n"}, branch="feature/x")
+    target = tmp_path / "cache"
+    git_client.clone(str(bare), target, branch="feature/x")
+    assert _git_stdout("rev-parse", "--abbrev-ref", "HEAD", cwd=target) == "feature/x"
 
 
-class TestGetCallbacks:
-    def test_token_credentials_return_userpass(self, token_credentials: TokenCredentials) -> None:
-        cb = _CallbacksClient().get_callbacks(token_credentials)
-        assert isinstance(cb, RemoteCallbacks)
-        assert isinstance(cb.credentials, UserPass)
-        assert cb.credentials.credential_tuple == ("user", "tok")
-
-    def test_ssh_credentials_use_git_username(self, ssh_credentials: SshCredentials) -> None:
-        cb = _CallbacksClient().get_callbacks(ssh_credentials)
-        assert cb is not None
-        assert isinstance(cb.credentials, Keypair)
-        assert cb.credentials.credential_tuple[0] == "git"
-
-    def test_none_credentials_returns_none(self) -> None:
-        assert _CallbacksClient().get_callbacks(None) is None
+def test_clone_missing_remote_raises_clone_exception(git_client: GitClient, tmp_path: Path) -> None:
+    url = str(tmp_path / "missing.git")
+    with pytest.raises(RepositoryCloneException) as excinfo:
+        git_client.clone(url, tmp_path / "cache")
+    assert excinfo.value.url == url
+    assert excinfo.value.detail
 
 
-@pytest.mark.network
-def test_get_branches(git_client: GitClient, sample_repo_url: str) -> None:
-    branches = git_client.get_branches(sample_repo_url)
-    assert isinstance(branches, list)
-    assert len(branches) > 0
-    assert all(isinstance(b, str) for b in branches)
+def test_clone_git_missing_raises_with_russian_detail(
+    git_client: GitClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError("git binary missing")
+
+    monkeypatch.setattr("jforge.git.client.subprocess.run", fake_run)
+    with pytest.raises(RepositoryCloneException) as excinfo:
+        git_client.clone("https://example.invalid/repo.git", tmp_path / "cache")
+    assert "git не найден в PATH" in str(excinfo.value)
 
 
-@pytest.mark.network
-def test_clone(git_client: GitClient, sample_repo_url: str) -> None:
-    with TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
-        clone_path = Path(tmpdir) / "cloned"
-        git_client.clone(sample_repo_url, clone_path)
-
-        assert clone_path.exists()
-        assert (clone_path / ".git").exists()
-
-
-def test_pull(git_client: GitClient, local_repo: Path) -> None:
-    # This test verifies pull doesn't crash
-    # In real scenario, we'd need a remote with changes
-    git_client.pull(local_repo)
-
-
-@pytest.mark.network
-def test_get_branches_with_none_credentials(git_client: GitClient, sample_repo_url: str) -> None:
-    branches = git_client.get_branches(sample_repo_url, credentials=None)
-    assert isinstance(branches, list)
-    assert len(branches) > 0
+def test_refresh_advances_to_new_remote_tip(
+    git_client: GitClient,
+    bare_remote: Path,
+    tmp_path: Path,
+    run_git: Callable[..., None],
+    commit_and_push: Callable[..., None],
+) -> None:
+    cache = tmp_path / "cache"
+    git_client.clone(str(bare_remote), cache)
+    head_before = _git_stdout("rev-parse", "HEAD", cwd=cache)
+    push_clone = tmp_path / "push-clone"
+    run_git("clone", str(bare_remote), str(push_clone))
+    commit_and_push(push_clone, "app.txt", "v2\n", "update app")
+    git_client.refresh(cache)
+    head_after = _git_stdout("rev-parse", "HEAD", cwd=cache)
+    assert head_after != head_before
 
 
-@pytest.mark.network
-def test_clone_with_none_credentials(git_client: GitClient, sample_repo_url: str) -> None:
-    with TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
-        clone_path = Path(tmpdir) / "cloned"
-        git_client.clone(sample_repo_url, clone_path, credentials=None)
-
-        assert clone_path.exists()
-        assert (clone_path / ".git").exists()
+def test_refresh_failure_raises_refresh_exception(git_client: GitClient, tmp_path: Path) -> None:
+    with pytest.raises(RepositoryRefreshException) as excinfo:
+        git_client.refresh(tmp_path)
+    assert excinfo.value.path == tmp_path

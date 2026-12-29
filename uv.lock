@@ -310,7 +310,7 @@ wheels = [
 
 [[package]]
 name = "jforge"
-version = "0.0.1.dev0"
+version = "0.0.1.dev1"
 source = { editable = "." }
 dependencies = [
     { name = "jinja2" },
@@ -343,7 +343,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "httpx", marker = "extra == 'maven'", specifier = ">=0.28" },
+    { name = "httpx", marker = "extra == 'maven'", specifier = ">=0.28,<1" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "platformdirs", specifier = ">=4.0" },
@@ -359,7 +359,7 @@ provides-extras = ["maven"]
 [package.metadata.requires-dev]
 dev = [
     { name = "basedpyright", specifier = ">=1.40.2" },
-    { name = "httpx", specifier = ">=0.28" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "import-linter", specifier = ">=2.18,<3" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=9.1.1" },

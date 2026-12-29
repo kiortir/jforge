@@ -1,11 +1,12 @@
 """On-disk AOT cache of the compiled plugin guest module."""
 
+import importlib.metadata
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 import pytest
-from wasmtime import Config, Engine, Module
+from wasmtime import Config, Engine, Module, WasmtimeError
 
 from jforge.plugins import aot, vendor
 
@@ -69,3 +70,41 @@ def test_aot_path_keys_guest_bytes_and_version(python_wasm: Path) -> None:
 
     assert first != second
     assert _wasmtime_version() in first.name
+
+
+def test_version_lookup_failure_falls_back_to_compile(
+    python_wasm: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def raise_not_found() -> str:
+        raise importlib.metadata.PackageNotFoundError("wasmtime")
+
+    monkeypatch.setattr(aot, "_wasmtime_version", raise_not_found)
+
+    module = aot.load_or_compile(engine, python_wasm)
+
+    assert isinstance(module, Module)
+
+
+def test_serialize_failure_is_skipped(
+    python_wasm: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_serialize(_self: Module) -> bytes:
+        raise WasmtimeError("serialize exploded")
+
+    monkeypatch.setattr(Module, "serialize", fail_serialize)
+
+    module = aot.load_or_compile(engine, python_wasm)
+
+    assert isinstance(module, Module)
+    artifact_dir = python_wasm.parent / "cache" / "aot"
+    leftovers = [entry.name for entry in artifact_dir.glob("*.tmp")]
+    assert leftovers == []
+
+
+def test_cache_dir_resolved_per_call(python_wasm: Path, engine: Engine) -> None:
+    module = aot.load_or_compile(engine, python_wasm)
+
+    assert isinstance(module, Module)
+    artifact_dir = python_wasm.parent / "cache" / "aot"
+    artifacts = list(artifact_dir.glob(f"*.{_wasmtime_version()}.bin"))
+    assert artifacts != []

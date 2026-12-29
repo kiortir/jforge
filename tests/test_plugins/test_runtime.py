@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from wasmtime import Engine, Module
 
 from jforge.exceptions.plugins import (
     PluginExecutionException,
@@ -244,3 +245,54 @@ def test_memory_breach_does_not_succeed(
     except PluginExecutionException:
         return
     assert response.ok is False
+
+
+def test_engine_and_module_reused_across_ops(
+    runtime: PluginRuntime,
+    plugin_path: Path,
+    request_: OpRequest,
+    scratch_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepared_python_wasm()
+    compiles: list[Engine] = []
+    real = runtime_module.aot.load_or_compile
+
+    def counting(engine: Engine, path: Path) -> Module:
+        compiles.append(engine)
+        return real(engine, path)
+
+    monkeypatch.setattr(runtime_module.aot, "load_or_compile", counting)
+
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+
+    assert len(compiles) == 1
+
+
+def test_stale_cache_discarded_when_asset_changes(
+    runtime: PluginRuntime,
+    plugin_path: Path,
+    request_: OpRequest,
+    scratch_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepared_python_wasm()
+    compiles: list[Engine] = []
+    real = runtime_module.aot.load_or_compile
+
+    def counting(engine: Engine, path: Path) -> Module:
+        compiles.append(engine)
+        return real(engine, path)
+
+    monkeypatch.setattr(runtime_module.aot, "load_or_compile", counting)
+
+    python_wasm = vendor.ensure_python_wasm()
+    # The asset mtime is shared user-cache state, so pin a deterministic
+    # baseline first: a prior run of this test may have left it at 1e9.
+    os.utime(python_wasm, ns=(2_000_000_000, 2_000_000_000))
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+    os.utime(python_wasm, ns=(1_000_000_000, 1_000_000_000))
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+
+    assert len(compiles) == 2

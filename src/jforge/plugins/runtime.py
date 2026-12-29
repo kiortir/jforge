@@ -35,7 +35,7 @@ from jforge.exceptions.plugins import (
     PluginResourceLimitException,
 )
 from jforge.logger import logger
-from jforge.plugins import vendor
+from jforge.plugins import aot, vendor
 from jforge.plugins.protocol import (
     OpRequest,
     OpResponse,
@@ -99,6 +99,10 @@ class _GuestOutcome:
 
 class PluginRuntime:
     """Runs one plugin operation at a time inside the wasm guest."""
+
+    def __init__(self) -> None:
+        """Cache the compiled guest pair for reuse across operations of one run."""
+        self._compiled: tuple[tuple[str, int, int], Engine, Module] | None = None
 
     def run(
         self,
@@ -168,6 +172,20 @@ class PluginRuntime:
         config.consume_fuel = True
         return Engine(config)
 
+    def _engine_and_module(self, python_wasm: Path) -> tuple[Engine, Module]:
+        """Return the guest (engine, module) pair, recompiled only when it changes.
+
+        The module is bound to its engine, so the pair is cached together.
+        """
+        stat = python_wasm.stat()
+        key = (str(python_wasm), stat.st_mtime_ns, stat.st_size)
+        if self._compiled is not None and self._compiled[0] == key:
+            return (self._compiled[1], self._compiled[2])
+        engine = self._new_engine()
+        module = aot.load_or_compile(engine, python_wasm)
+        self._compiled = (key, engine, module)
+        return (engine, module)
+
     def _execute_guest(
         self,
         python_wasm: Path,
@@ -184,10 +202,9 @@ class PluginRuntime:
         in a blocking WASI syscall can be abandoned after ``timeout``
         even though epoch interruption cannot reach it there.
         """
-        engine = self._new_engine()
+        engine, module = self._engine_and_module(python_wasm)
         linker = Linker(engine)
         linker.define_wasi()
-        module = Module.from_file(engine, str(python_wasm))  # pyright: ignore[reportUnknownMemberType] - wasmtime stubs leave from_file partially unknown
         store = Store(engine)
         store.set_fuel(_GUEST_FUEL_BUDGET)
         store.set_limits(memory_size=_GUEST_MEMORY_LIMIT)

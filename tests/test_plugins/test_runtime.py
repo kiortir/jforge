@@ -10,16 +10,25 @@ before the guest asset is ever touched.
 
 import os
 from pathlib import Path
+from typing import cast
 
 import pytest
+from wasmtime import Engine, Module
 
 from jforge.exceptions.plugins import (
     PluginExecutionException,
     PluginNetworkUnavailableException,
+    PluginResourceLimitException,
 )
+from jforge.plugins import runtime as runtime_module
 from jforge.plugins import vendor
 from jforge.plugins.protocol import PROTOCOL_VERSION, OpRequest, OpResponse
 from jforge.plugins.runtime import PluginRuntime
+
+# The calibrated memory cap is module-private (reportPrivateUsage forbids
+# direct attribute access in tests), so it is fetched by name and the cast
+# restores its type for the plugin-source interpolation below.
+_guest_memory_limit = cast("int", getattr(runtime_module, "_GUEST_MEMORY_LIMIT"))
 
 COMPUTE_PLUGIN = "\n".join(
     [
@@ -77,7 +86,7 @@ def runtime() -> PluginRuntime:
 @pytest.fixture
 def plugin_path(tmp_path: Path) -> Path:
     path = tmp_path / "plugin.py"
-    path.write_text(COMPUTE_PLUGIN, encoding="utf-8")
+    _ = path.write_text(COMPUTE_PLUGIN, encoding="utf-8")
     return path
 
 
@@ -101,7 +110,7 @@ def scratch_dir(tmp_path: Path) -> Path:
 def test_compute_op_roundtrip_in_guest(
     runtime: PluginRuntime, plugin_path: Path, request_: OpRequest, scratch_dir: Path
 ) -> None:
-    _prepared_python_wasm()
+    _ = _prepared_python_wasm()
 
     response = runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
 
@@ -118,15 +127,15 @@ def test_timeout_raises(
     ``TrapCode.INTERRUPT`` check) while the sleeping guest stays blocked
     in a WASI syscall and is abandoned by the watchdog thread.
     """
-    _prepared_python_wasm()
+    _ = _prepared_python_wasm()
     cpu_loop = tmp_path / "cpu_loop.py"
-    cpu_loop.write_text(CPU_LOOP_PLUGIN, encoding="utf-8")
+    _ = cpu_loop.write_text(CPU_LOOP_PLUGIN, encoding="utf-8")
     sleeping = tmp_path / "sleeping.py"
-    sleeping.write_text(SLEEPING_PLUGIN, encoding="utf-8")
+    _ = sleeping.write_text(SLEEPING_PLUGIN, encoding="utf-8")
 
     for plugin in (cpu_loop, sleeping):
         with pytest.raises(PluginExecutionException) as excinfo:
-            runtime.run(plugin, request_, scratch=scratch_dir, allow_network=False, timeout=2.0)
+            _ = runtime.run(plugin, request_, scratch=scratch_dir, allow_network=False, timeout=2.0)
 
         assert "2.0" in str(excinfo.value)
 
@@ -134,9 +143,9 @@ def test_timeout_raises(
 def test_network_denied_without_capability(
     runtime: PluginRuntime, tmp_path: Path, request_: OpRequest, scratch_dir: Path
 ) -> None:
-    _prepared_python_wasm()
+    _ = _prepared_python_wasm()
     plugin = tmp_path / "socketed.py"
-    plugin.write_text(SOCKET_PLUGIN, encoding="utf-8")
+    _ = plugin.write_text(SOCKET_PLUGIN, encoding="utf-8")
 
     response = runtime.run(plugin, request_, scratch=scratch_dir, allow_network=False)
 
@@ -150,10 +159,10 @@ def test_network_denied_without_capability(
 def test_network_allowed_with_capability(
     runtime: PluginRuntime, plugin_path: Path, request_: OpRequest, scratch_dir: Path
 ) -> None:
-    _prepared_python_wasm()
+    _ = _prepared_python_wasm()
 
     with pytest.raises(PluginNetworkUnavailableException) as excinfo:
-        runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=True)
+        _ = runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=True)
 
     assert "недоступн" in str(excinfo.value)
 
@@ -165,7 +174,7 @@ def test_missing_asset_message(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(vendor, "WASM_ASSET_URL", missing_url)
 
     with pytest.raises(PluginExecutionException) as excinfo:
-        vendor.ensure_python_wasm()
+        _ = vendor.ensure_python_wasm()
 
     assert "python.wasm" in str(excinfo.value)
     assert str(missing_url) in str(excinfo.value)
@@ -173,7 +182,7 @@ def test_missing_asset_message(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_worker_named_plugin_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plugin = tmp_path / "worker.py"
-    plugin.write_text("def compute(values, scratch):\n    return {}\n", encoding="utf-8")
+    _ = plugin.write_text("def compute(values, scratch):\n    return {}\n", encoding="utf-8")
 
     def fail_prepare() -> Path:
         raise AssertionError("asset preparation must not run for a rejected plugin name")
@@ -181,7 +190,7 @@ def test_worker_named_plugin_rejected(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(vendor, "ensure_python_wasm", fail_prepare)
 
     with pytest.raises(PluginExecutionException) as excinfo:
-        PluginRuntime().run(
+        _ = PluginRuntime().run(
             plugin,
             OpRequest(
                 protocol_version=PROTOCOL_VERSION,
@@ -194,3 +203,96 @@ def test_worker_named_plugin_rejected(tmp_path: Path, monkeypatch: pytest.Monkey
         )
 
     assert "worker.py" in str(excinfo.value)
+
+
+def test_fuel_exhaustion_raises_resource_limit(
+    runtime: PluginRuntime,
+    tmp_path: Path,
+    request_: OpRequest,
+    scratch_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A budget far below guest startup must trip the fuel trap, not the timeout."""
+    _ = _prepared_python_wasm()
+    cpu_loop = tmp_path / "cpu_loop.py"
+    _ = cpu_loop.write_text(CPU_LOOP_PLUGIN, encoding="utf-8")
+    monkeypatch.setattr(runtime_module, "_GUEST_FUEL_BUDGET", 10**6)
+
+    with pytest.raises(PluginResourceLimitException) as excinfo:
+        _ = runtime.run(cpu_loop, request_, scratch=scratch_dir, allow_network=False)
+
+    assert "квот" in str(excinfo.value)
+    assert "был прерван" not in str(excinfo.value)
+
+
+def test_memory_breach_does_not_succeed(
+    runtime: PluginRuntime, tmp_path: Path, request_: OpRequest, scratch_dir: Path
+) -> None:
+    """Blowing the memory cap must fail: MemoryError answers ok:false through
+    the worker, a malloc crash maps to the ordinary PluginExecutionException
+    path. Success or a hang would be the bug (no typed memory event exists)."""
+    _ = _prepared_python_wasm()
+    hog = tmp_path / "hog.py"
+    _ = hog.write_text(
+        "def compute(values, scratch):\n"
+        + f"    bytearray({_guest_memory_limit})\n"
+        + "    return {}\n",
+        encoding="utf-8",
+    )
+
+    try:
+        response = runtime.run(hog, request_, scratch=scratch_dir, allow_network=False)
+    except PluginExecutionException:
+        return
+    assert response.ok is False
+
+
+def test_engine_and_module_reused_across_ops(
+    runtime: PluginRuntime,
+    plugin_path: Path,
+    request_: OpRequest,
+    scratch_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepared_python_wasm()
+    compiles: list[Engine] = []
+    real = runtime_module.aot.load_or_compile
+
+    def counting(engine: Engine, path: Path) -> Module:
+        compiles.append(engine)
+        return real(engine, path)
+
+    monkeypatch.setattr(runtime_module.aot, "load_or_compile", counting)
+
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+
+    assert len(compiles) == 1
+
+
+def test_stale_cache_discarded_when_asset_changes(
+    runtime: PluginRuntime,
+    plugin_path: Path,
+    request_: OpRequest,
+    scratch_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepared_python_wasm()
+    compiles: list[Engine] = []
+    real = runtime_module.aot.load_or_compile
+
+    def counting(engine: Engine, path: Path) -> Module:
+        compiles.append(engine)
+        return real(engine, path)
+
+    monkeypatch.setattr(runtime_module.aot, "load_or_compile", counting)
+
+    python_wasm = vendor.ensure_python_wasm()
+    # The asset mtime is shared user-cache state, so pin a deterministic
+    # baseline first: a prior run of this test may have left it at 1e9.
+    os.utime(python_wasm, ns=(2_000_000_000, 2_000_000_000))
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+    os.utime(python_wasm, ns=(1_000_000_000, 1_000_000_000))
+    runtime.run(plugin_path, request_, scratch=scratch_dir, allow_network=False)
+
+    assert len(compiles) == 2

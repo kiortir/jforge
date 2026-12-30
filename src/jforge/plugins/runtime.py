@@ -32,9 +32,10 @@ from jforge.exceptions.plugins import (
     PluginExecutionException,
     PluginNetworkUnavailableException,
     PluginProtocolException,
+    PluginResourceLimitException,
 )
 from jforge.logger import logger
-from jforge.plugins import vendor
+from jforge.plugins import aot, vendor
 from jforge.plugins.protocol import (
     OpRequest,
     OpResponse,
@@ -52,6 +53,15 @@ _SCRATCH_GUEST_DIR = "/scratch"
 
 _EPOCH_TICKS = 1
 
+# Calibrated 2026-12-29 (scripts/probe_wasi.py stage i): a full worker
+# roundtrip consumes ~2.94e9 fuel units (measured 2938629545), so the
+# budget is startup × 10.
+_GUEST_FUEL_BUDGET = 29386295450
+# Minimal linear memory that still completes a roundtrip: 50331648 bytes
+# (the guest itself declares a 640-page / 40 MiB minimum);
+# × 2 headroom for legitimate plugin allocations.
+_GUEST_MEMORY_LIMIT = 100663296
+
 _STDIN_NAME = "request.json"
 
 _ERROR_TAIL_SIZE = 500
@@ -67,6 +77,16 @@ def _is_epoch_interrupt(error: Exception) -> bool:
     return isinstance(error, Trap) and error.trap_code is TrapCode.INTERRUPT
 
 
+def _is_out_of_fuel(error: Exception) -> bool:
+    """Check the fuel-exhaustion trap via the typed wasmtime API.
+
+    Mirrors :func:`_is_epoch_interrupt`: ``Trap.trap_code`` returning
+    :class:`TrapCode.OUT_OF_FUEL` is typed on the pinned wasmtime floor
+    (>=51), so no brittle message matching is involved.
+    """
+    return isinstance(error, Trap) and error.trap_code is TrapCode.OUT_OF_FUEL
+
+
 @dataclass
 class _GuestOutcome:
     """Raw result of one guest launch, filled in by the guest thread."""
@@ -79,6 +99,10 @@ class _GuestOutcome:
 
 class PluginRuntime:
     """Runs one plugin operation at a time inside the wasm guest."""
+
+    def __init__(self) -> None:
+        """Cache the compiled guest pair for reuse across operations of one run."""
+        self._compiled: tuple[tuple[str, int, int], Engine, Module] | None = None
 
     def run(
         self,
@@ -101,12 +125,12 @@ class PluginRuntime:
         if allow_network:
             raise PluginNetworkUnavailableException(
                 "Сетевые операции в плагинах недоступны: гостевое окружение "
-                "python.wasm не поддерживает сокеты"
+                + "python.wasm не поддерживает сокеты"
             )
         if plugin_path.name == _WORKER_NAME:
             raise PluginExecutionException(
                 f"Файл плагина не может называться '{_WORKER_NAME}': "
-                "это имя зарезервировано для воркера гостя"
+                + "это имя зарезервировано для воркера гостя"
             )
         if not plugin_path.is_file():
             raise PluginExecutionException(f"Файл плагина не найден: {plugin_path}")
@@ -119,7 +143,7 @@ class PluginRuntime:
             staging_path = Path(staging)
             stage_dir = self._stage_operation(staging_path, plugin_path)
             stdin_file = staging_path / _STDIN_NAME
-            stdin_file.write_text(encode_request(request), encoding="utf-8")
+            _ = stdin_file.write_text(encode_request(request), encoding="utf-8")
             outcome = self._execute_guest(
                 python_wasm,
                 stage_dir=stage_dir,
@@ -133,13 +157,34 @@ class PluginRuntime:
     def _stage_operation(self, staging_path: Path, plugin_path: Path) -> Path:
         """Copy the worker and the plugin into a per-op read-only dir."""
         stage_dir = staging_path / "op"
-        stage_dir.mkdir()
-        shutil.copyfile(plugin_path, stage_dir / plugin_path.name)
-        shutil.copyfile(self._worker_path(), stage_dir / _WORKER_NAME)
+        _ = stage_dir.mkdir()
+        _ = shutil.copyfile(plugin_path, stage_dir / plugin_path.name)
+        _ = shutil.copyfile(self._worker_path(), stage_dir / _WORKER_NAME)
         return stage_dir
 
     def _worker_path(self) -> Path:
         return Path(__file__).with_name(_WORKER_NAME)
+
+    def _new_engine(self) -> Engine:
+        """Create the engine with epoch interruption and fuel metering on."""
+        config = Config()
+        config.epoch_interruption = True
+        config.consume_fuel = True
+        return Engine(config)
+
+    def _engine_and_module(self, python_wasm: Path) -> tuple[Engine, Module]:
+        """Return the guest (engine, module) pair, recompiled only when it changes.
+
+        The module is bound to its engine, so the pair is cached together.
+        """
+        stat = python_wasm.stat()
+        key = (str(python_wasm), stat.st_mtime_ns, stat.st_size)
+        if self._compiled is not None and self._compiled[0] == key:
+            return (self._compiled[1], self._compiled[2])
+        engine = self._new_engine()
+        module = aot.load_or_compile(engine, python_wasm)
+        self._compiled = (key, engine, module)
+        return (engine, module)
 
     def _execute_guest(
         self,
@@ -157,13 +202,12 @@ class PluginRuntime:
         in a blocking WASI syscall can be abandoned after ``timeout``
         even though epoch interruption cannot reach it there.
         """
-        config = Config()
-        config.epoch_interruption = True
-        engine = Engine(config)
+        engine, module = self._engine_and_module(python_wasm)
         linker = Linker(engine)
         linker.define_wasi()
-        module = Module.from_file(engine, str(python_wasm))
         store = Store(engine)
+        store.set_fuel(_GUEST_FUEL_BUDGET)
+        store.set_limits(memory_size=_GUEST_MEMORY_LIMIT)
 
         stdout: bytearray = bytearray()
         stderr: bytearray = bytearray()
@@ -225,11 +269,15 @@ class PluginRuntime:
             if line is None:
                 raise PluginExecutionException(
                     f"Гость плагина завершился с кодом {error.code}, "
-                    f"не вернув ответ воркера: {self._stderr_tail(outcome.stderr)}"
+                    + f"не вернув ответ воркера: {self._stderr_tail(outcome.stderr)}"
                 ) from error
             # The worker still answers {"ok": false, ...} on plugin
             # failures, so the response stays authoritative.
             return decode_response(line)
+        if error is not None and _is_out_of_fuel(error):
+            raise PluginResourceLimitException(
+                "Плагин превысил квоту процессорного времени и был остановлен"
+            ) from error
         if error is not None and _is_epoch_interrupt(error):
             raise PluginExecutionException(
                 f"Плагин не завершился за {timeout} сек. и был прерван"

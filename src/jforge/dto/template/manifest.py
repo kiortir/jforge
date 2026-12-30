@@ -64,7 +64,14 @@ class TemplateVariable(BaseModel):
             return
         if not self.options:
             raise ValueError("Переменная с kind=choice должна иметь непустой список options")
-        if self.default is not None and self.default not in self.options:
+        # A templated default (jinja) cannot be checked here: it is validated
+        # against options after rendering, when the referenced variables are
+        # collected (see ask_variables).
+        if (
+            self.default is not None
+            and "{{" not in self.default
+            and self.default not in self.options
+        ):
             raise ValueError(
                 "Переменная с kind=choice: значение default должно быть одним из options"
             )

@@ -147,6 +147,24 @@ def test_choice_requires_options_and_default_in_options():
     assert manifest.variables[0].options == ["postgres", "mysql"]
 
 
+def test_choice_templated_default_allowed():
+    manifest = TemplateManifest.model_validate(
+        {
+            "meta": {"name": "t"},
+            "variables": [
+                {
+                    "name": "db",
+                    "kind": "choice",
+                    "prompt": "DB?",
+                    "options": ["postgres", "mysql"],
+                    "default": "post{{ suffix }}",
+                }
+            ],
+        }
+    )
+    assert manifest.variables[0].default == "post{{ suffix }}"
+
+
 def test_confirm_default_must_be_true_or_false():
     for bad_default in ("True", "yes", "1"):
         with pytest.raises(ValidationError) as exc_info:

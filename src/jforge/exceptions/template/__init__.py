@@ -1,5 +1,6 @@
 from .computed_cycle_exception import ComputedCycleException
 from .computed_render_exception import ComputedRenderException
+from .default_render_exception import DefaultRenderException
 from .destination_not_empty_exception import DestinationNotEmptyException
 from .invalid_template_config_exception import InvalidTemplateConfigException
 from .invalid_template_source_exception import InvalidTemplateSourceException
@@ -12,6 +13,7 @@ from .when_evaluation_exception import WhenEvaluationException
 __all__ = (
     "ComputedCycleException",
     "ComputedRenderException",
+    "DefaultRenderException",
     "DestinationNotEmptyException",
     "InvalidTemplateConfigException",
     "InvalidTemplateSourceException",

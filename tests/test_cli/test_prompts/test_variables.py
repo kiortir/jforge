@@ -1,4 +1,5 @@
 import importlib
+import re
 from collections.abc import Callable
 from typing import NoReturn, cast
 
@@ -13,6 +14,7 @@ from jforge.exceptions.prompt import (
     MissingVariableValueException,
     UnknownVariableException,
 )
+from jforge.exceptions.template import DefaultRenderException
 
 # The package re-exports the ask_variables function, shadowing the submodule,
 # so the module itself cannot be reached as an attribute and is fetched from
@@ -301,6 +303,80 @@ def test_kind_default_in_non_tty(monkeypatch: pytest.MonkeyPatch) -> None:
         TemplateVariable(name="cache", kind="confirm", default="true"),
     ]
     assert ask_variables(specs, {}) == {"env": "b", "cache": "true"}
+
+
+def test_nontty_template_default_renders(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [
+        TemplateVariable(name="artifact_id", default="sod-sample-service"),
+        TemplateVariable(
+            name="slug", default="{{ artifact_id.replace('sod-', '').split('-') | first }}"
+        ),
+    ]
+    values = ask_variables(specs, {})
+    assert values == {"artifact_id": "sod-sample-service", "slug": "sample"}
+
+
+def test_nontty_unknown_variable_in_default_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [TemplateVariable(name="a", default="{{ missing }}-x")]
+    with pytest.raises(DefaultRenderException, match=re.escape("default переменной 'a'")):
+        ask_variables(specs, {})
+
+
+def test_preset_overrides_default_without_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [TemplateVariable(name="a", default="{{ missing }}")]
+    assert ask_variables(specs, {"a": "zzz"}) == {"a": "zzz"}
+
+
+def test_interactive_text_prompt_receives_rendered_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(True))
+    captured: dict[str, object] = {}
+
+    def fake_text(message: str, **kwargs: object) -> object:
+        captured.update(message=message, **kwargs)
+        default = kwargs.get("default", "")
+
+        class _Question:
+            def ask(self) -> str:
+                return str(default)
+
+        return _Question()
+
+    monkeypatch.setattr(questionary, "text", fake_text)
+    specs = [
+        TemplateVariable(name="b", default="bee"),
+        TemplateVariable(name="a", default="{{ b }}!"),
+    ]
+    values = ask_variables(specs, {})
+    assert values == {"b": "bee", "a": "bee!"}
+    assert captured["default"] == "bee!"
+
+
+def test_int_default_stays_literal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [TemplateVariable(name="port", kind="int", default="{{ missing }}")]
+    assert ask_variables(specs, {}) == {"port": "{{ missing }}"}
+
+
+def test_confirm_default_not_rendered(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [TemplateVariable(name="cache", kind="confirm", default="true")]
+    assert ask_variables(specs, {}) == {"cache": "true"}
+
+
+def test_choice_default_renders_and_validates(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", FakeStdin(False))
+    specs = [
+        TemplateVariable(name="suffix", default="dev"),
+        TemplateVariable(
+            name="env", kind="choice", options=["dev", "prod"], default="{{ suffix }}"
+        ),
+    ]
+    assert ask_variables(specs, {}) == {"suffix": "dev", "env": "dev"}
 
 
 class _FakeAsk:

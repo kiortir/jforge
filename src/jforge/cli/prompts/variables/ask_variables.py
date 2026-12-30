@@ -2,6 +2,8 @@ import sys
 from collections.abc import Sequence
 
 import questionary
+from jinja2 import StrictUndefined
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.prompt import (
@@ -10,6 +12,12 @@ from jforge.exceptions.prompt import (
     MissingVariableValueException,
     UnknownVariableException,
 )
+from jforge.exceptions.template import DefaultRenderException
+from jforge.template.filters import SAFE_FILTERS
+from jforge.template.render_errors import RENDER_ERRORS, exc_message
+
+_ENV = ImmutableSandboxedEnvironment(undefined=StrictUndefined, keep_trailing_newline=True)
+_ENV.filters.update(SAFE_FILTERS)
 
 
 def ask_variables(
@@ -37,7 +45,7 @@ def ask_variables(
         elif spec.type is not None:
             continue
         else:
-            values[spec.name] = _value_without_preset(spec)
+            values[spec.name] = _value_without_preset(spec, values)
 
     return values
 
@@ -69,19 +77,31 @@ def _value_from_preset(spec: TemplateVariable, value: str | list[str]) -> str | 
     return _validate_kind_value(spec, value)
 
 
-def _value_without_preset(spec: TemplateVariable) -> str | list[str]:
-    """Resolve a value without a preset: declared default (non-interactive) or prompt."""
+def _value_without_preset(
+    spec: TemplateVariable, values: dict[str, str | list[str]]
+) -> str | list[str]:
+    """Resolve a value without a preset: declared default (non-interactive) or prompt.
+
+    A string default is rendered as a jinja template over the values resolved
+    so far (see ``_render_default``); typed kinds keep literal defaults.
+    """
     if not sys.stdin.isatty():
         if spec.kind == "multiselect" and spec.default is not None:
             return _validate_multiselect_value(spec, spec.default)
         if spec.default is not None:
-            return spec.default
+            value = _render_default(spec, values)
+            if spec.kind == "choice" and value not in (spec.options or []):
+                raise InvalidPresetValueException(
+                    f"Отрендеренный default переменной '{spec.name}' не входит "
+                    f"в допустимые варианты: {', '.join(spec.options or [])}"
+                )
+            return value
         raise MissingVariableValueException(
             f"Переменная '{spec.name}' не задана: "
             f"укажите --set {spec.name}=... или default в манифесте"
         )
 
-    answer = _ask_by_kind(spec)
+    answer = _ask_by_kind(spec, values)
     if answer is None:
         raise KeyboardInterrupt
     if spec.kind == "multiselect":
@@ -91,7 +111,9 @@ def _value_without_preset(spec: TemplateVariable) -> str | list[str]:
     return _validate_kind_value(spec, answer)
 
 
-def _ask_by_kind(spec: TemplateVariable) -> str | list[str] | None:
+def _ask_by_kind(
+    spec: TemplateVariable, values: dict[str, str | list[str]]
+) -> str | list[str] | None:
     """Ask one variable interactively via the prompt function its kind selects."""
     message = spec.prompt or spec.name
     if spec.kind == "multiselect":
@@ -106,9 +128,34 @@ def _ask_by_kind(spec: TemplateVariable) -> str | list[str] | None:
     # "text", "int" and "float" (and unset kind) use the plain text prompt;
     # int/float answers are parsed afterwards by _validate_kind_value.
     # The manifest validator allows list defaults only for multiselect, so a
-    # non-multiselect default is str | None here.
-    default = spec.default if isinstance(spec.default, str) else ""
+    # non-multiselect default is str | None here. Text-kind defaults render as
+    # jinja templates; int/float defaults stay literal (they are typed values).
+    if isinstance(spec.default, str) and spec.kind not in ("int", "float"):
+        default = _render_default(spec, values)
+    else:
+        default = spec.default if isinstance(spec.default, str) else ""
     return questionary.text(message, default=default).ask()
+
+
+def _render_default(spec: TemplateVariable, values: dict[str, str | list[str]]) -> str:
+    """Render a declared default as a jinja template over the resolved values.
+
+    Literal defaults pass through rendering unchanged, so plain strings keep
+    working exactly as before. Typed kinds (int/float/confirm) and list
+    (multiselect) defaults are not display strings: they stay literal.
+    """
+    default = spec.default
+    if not isinstance(default, str) or spec.kind in ("int", "float", "confirm"):
+        # Non-str defaults are multiselect lists (pydantic forbids list defaults
+        # for other kinds) and are handled by the caller.
+        return default if isinstance(default, str) else ""
+    try:
+        return _ENV.from_string(default).render(**values)
+    except RENDER_ERRORS as exc:
+        raise DefaultRenderException(
+            f"Не удалось отрендерить default переменной '{spec.name}' "
+            f"('{default}'): {exc_message(exc)}"
+        ) from exc
 
 
 def _validate_kind_value(spec: TemplateVariable, value: str) -> str:

@@ -21,12 +21,13 @@ from jforge.exceptions.template import (
     MavenResolutionException,
 )
 from jforge.logger import logger
+from jforge.template.resolvers._abc import Resolver
 from jforge.template.types import TemplateValues
 
 if TYPE_CHECKING:
     import httpx
 
-__all__ = ["resolve_maven"]
+__all__ = ["MavenResolver", "resolve_maven"]
 
 _TIMEOUT_SECONDS = 10.0
 
@@ -78,6 +79,20 @@ def resolve_maven(
             for (spec, _), future in zip(plans, futures):
                 resolved[spec.name] = future.result()
     return resolved
+
+
+class MavenResolver(Resolver):
+    """Expose ``resolve_maven`` through the resolver registry.
+
+    Transitional: the implementation still lives in the core, but the
+    registry is already the only dispatch path, so extracting it into a
+    standalone ``jforge-resolver-maven`` package later needs no core changes.
+    """
+
+    name = "maven"
+
+    def resolve(self, specs: Sequence[TemplateVariable], values: TemplateValues) -> TemplateValues:
+        return resolve_maven(specs, values)
 
 
 def _fetch_and_extract(

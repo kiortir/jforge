@@ -13,7 +13,7 @@ class TemplateVariable(BaseModel):
     )
     options: list[str] | None = None
     computed: str | None = None
-    type: Literal["maven"] | None = None
+    type: str | None = None
     artifact: str | None = None
     repo: str | None = None
     channel: Literal["release", "latest", "snapshot"] | None = None

@@ -6,8 +6,8 @@ from jforge.dto.template.manifest import TemplateVariable
 from jforge.exceptions.template import InvalidTemplateSourceException
 from jforge.service.cache import git_cache_id, split_url_branch
 from jforge.template.computed import resolve_computed
-from jforge.template.maven import resolve_maven
 from jforge.template.renderer import render_template
+from jforge.template.resolvers.factory import resolve_typed
 from jforge.template.template import ProjectTemplate
 from jforge.template.types import TemplateValues
 from jforge.template.when import filter_when
@@ -36,16 +36,16 @@ class GenerationService:
     def resolve_values(
         self, specs: list[TemplateVariable], values: TemplateValues
     ) -> TemplateValues:
-        """Resolve computed variables first, then typed (maven) variables.
+        """Resolve computed variables first, then typed (resolver-backed) variables.
 
-        Computed results merge into ``values`` before maven resolution, and
+        Computed results merge into ``values`` before typed resolution, and
         preset keys (pins) are kept as-is by both resolvers. Between the two,
         ``when`` conditions gate which typed variables resolve at all: a falsy
         condition drops the spec, so no request is made for it.
         """
         values.update(resolve_computed(specs, values))
         active_specs = filter_when(specs, values)
-        return resolve_maven(active_specs, values)
+        return resolve_typed(active_specs, values)
 
     def generate(self, template_path: Path, values: TemplateValues, dest: Path) -> Path:
         return render_template(template_path, dest, values)

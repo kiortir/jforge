@@ -31,6 +31,9 @@ dependencies = [
 [project.scripts]
 jforge = "jforge:main"
 
+[project.entry-points."jforge.resolvers"]
+maven = "jforge.template.maven:MavenResolver"
+
 [project.optional-dependencies]
 maven = ["httpx>=0.28,<1"]
 

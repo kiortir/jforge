@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import tempfile
@@ -8,9 +9,11 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from jforge.exceptions.template import (
     DestinationNotEmptyException,
+    InvalidTemplateConfigException,
     NoSourceDirException,
     TemplateRenderException,
 )
+from jforge.template.config import CONFIG_NAME, evaluate_when, load_dir_config
 from jforge.template.filters import SAFE_FILTERS
 from jforge.template.render_errors import RENDER_ERRORS, exc_message
 from jforge.template.types import TemplateValues
@@ -36,6 +39,11 @@ def render_template(template_path: Path, dest: Path, values: TemplateValues) -> 
     if not source_root.is_dir():
         raise NoSourceDirException(template_path)
 
+    # Per-directory jforge.yml gates are collected up front: an invalid
+    # config or a failing when expression aborts the run before the
+    # destination is touched at all.
+    skip_dirs, skip_files = _collect_exclusions(source_root, values)
+
     dest_resolved = dest.resolve()
     if dest_resolved.is_relative_to(template_root):
         raise TemplateRenderException(
@@ -50,18 +58,7 @@ def render_template(template_path: Path, dest: Path, values: TemplateValues) -> 
 
     staging, created_ancestors = _create_staging_dir(dest)
     try:
-        for source in source_root.rglob("*"):
-            rel = source.relative_to(source_root)
-            rendered_parts: list[str] = []
-            for segment in rel.parts:
-                rendered_parts.extend(_render_segment(segment, rel, values))
-            rendered_rel = Path(*rendered_parts)
-            staged_target = staging / rendered_rel
-            final_target = dest / rendered_rel
-            if source.is_dir():
-                _mkdir(staged_target, final_target)
-            else:
-                _render_file(source, staged_target, final_target, rel, values)
+        _render_tree(source_root, staging, dest, values, skip_dirs, skip_files)
         _move_into_place(staging, dest)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -69,6 +66,32 @@ def render_template(template_path: Path, dest: Path, values: TemplateValues) -> 
         raise
 
     return dest
+
+
+def _render_tree(
+    source_root: Path,
+    staging: Path,
+    dest: Path,
+    values: TemplateValues,
+    skip_dirs: frozenset[Path],
+    skip_files: frozenset[Path],
+) -> None:
+    for source in source_root.rglob("*"):
+        if source.name == CONFIG_NAME:
+            continue
+        if source in skip_files or _is_pruned(source, skip_dirs):
+            continue
+        rel = source.relative_to(source_root)
+        rendered_parts: list[str] = []
+        for segment in rel.parts:
+            rendered_parts.extend(_render_segment(segment, rel, values))
+        rendered_rel = Path(*rendered_parts)
+        if source.is_dir():
+            # Directories materialize lazily: _render_file creates the
+            # parent chain for every written file, so folders whose
+            # content is fully gated out never appear in the output.
+            continue
+        _render_file(source, staging / rendered_rel, dest / rendered_rel, rel, values)
 
 
 def _create_staging_dir(dest: Path) -> tuple[Path, tuple[Path, ...]]:
@@ -149,3 +172,37 @@ def _mkdir(target: Path, display: Path) -> None:
         target.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise TemplateRenderException(f"Не удалось создать папку {display}: {exc}") from exc
+
+
+def _collect_exclusions(
+    source_root: Path, values: TemplateValues
+) -> tuple[frozenset[Path], frozenset[Path]]:
+    """Evaluate every reachable ``jforge.yml``, top-down.
+
+    A falsy folder ``when`` prunes the subtree: deeper configs are never
+    read, so a broken config inside a pruned folder cannot fail the run.
+    """
+    skip_dirs: list[Path] = []
+    skip_files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(source_root):
+        current = Path(dirpath)
+        gate = load_dir_config(current)
+        if gate is None:
+            continue
+        config_path = current / CONFIG_NAME
+        if gate.when is not None and not evaluate_when(gate.when, config_path, values):
+            skip_dirs.append(current)
+            dirnames[:] = []
+            continue
+        for name, file_gate in gate.files.items():
+            if name not in filenames:
+                raise InvalidTemplateConfigException(
+                    f"{config_path}: files ссылается на отсутствующий файл '{name}'"
+                )
+            if not evaluate_when(file_gate.when, config_path, values):
+                skip_files.append(current / name)
+    return frozenset(skip_dirs), frozenset(skip_files)
+
+
+def _is_pruned(source: Path, skip_dirs: frozenset[Path]) -> bool:
+    return any(directory == source or directory in source.parents for directory in skip_dirs)

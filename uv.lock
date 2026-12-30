@@ -310,7 +310,7 @@ wheels = [
 
 [[package]]
 name = "jforge"
-version = "0.0.1.dev1"
+version = "0.0.1.dev2"
 source = { editable = "." }
 dependencies = [
     { name = "jinja2" },

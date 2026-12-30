@@ -1,6 +1,7 @@
 from .computed_cycle_exception import ComputedCycleException
 from .computed_render_exception import ComputedRenderException
 from .destination_not_empty_exception import DestinationNotEmptyException
+from .invalid_template_config_exception import InvalidTemplateConfigException
 from .invalid_template_source_exception import InvalidTemplateSourceException
 from .maven_extra_missing_exception import MavenExtraMissingException
 from .maven_resolution_exception import MavenResolutionException
@@ -12,6 +13,7 @@ __all__ = (
     "ComputedCycleException",
     "ComputedRenderException",
     "DestinationNotEmptyException",
+    "InvalidTemplateConfigException",
     "InvalidTemplateSourceException",
     "MavenExtraMissingException",
     "MavenResolutionException",

@@ -7,6 +7,7 @@ from jinja2.exceptions import UndefinedError
 
 from jforge.exceptions.template import (
     DestinationNotEmptyException,
+    InvalidTemplateConfigException,
     NoSourceDirException,
     TemplateRenderException,
 )
@@ -377,3 +378,115 @@ def test_renders_list_value_and_in_check(tmp_path: Path) -> None:
     )
     out = render_template(root, tmp_path / "dest", {"services": ["a", "b"]})
     assert (out / "pom.xml").read_text(encoding="utf-8") == "on|['a', 'b']"
+
+
+@pytest.fixture
+def gated_template(tmp_path: Path) -> Path:
+    root = tmp_path / "template"
+    src = root / "src"
+    src.mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (src / "always.txt").write_text("base={{ v }}", encoding="utf-8")
+    mq = src / "mq"
+    mq.mkdir()
+    (mq / "jforge.yml").write_text("when: \"'rabbit' in services\"\n", encoding="utf-8")
+    (mq / "Producer.java").write_text("producer={{ v }}", encoding="utf-8")
+    (mq / "nested").mkdir()
+    (mq / "nested" / "deep.txt").write_text("deep", encoding="utf-8")
+    mixed = src / "mixed"
+    mixed.mkdir()
+    (mixed / "jforge.yml").write_text(
+        "files:\n  gated.txt:\n    when: \"'rabbit' in services\"\n", encoding="utf-8"
+    )
+    (mixed / "gated.txt").write_text("gated", encoding="utf-8")
+    (mixed / "free.txt").write_text("free", encoding="utf-8")
+    return root
+
+
+def test_gated_dir_skipped(gated_template: Path, tmp_path: Path) -> None:
+    dest = tmp_path / "dest"
+    render_template(gated_template, dest, {"v": "1", "services": ["other"]})
+    assert (dest / "always.txt").read_text(encoding="utf-8") == "base=1"
+    assert not (dest / "mq").exists()
+    assert (dest / "mixed" / "free.txt").read_text(encoding="utf-8") == "free"
+    assert not (dest / "mixed" / "gated.txt").exists()
+    assert not list(dest.rglob("jforge.yml"))
+
+
+def test_gated_dir_kept_when_condition_truthy(gated_template: Path, tmp_path: Path) -> None:
+    dest = tmp_path / "dest"
+    render_template(gated_template, dest, {"v": "1", "services": ["rabbit"]})
+    assert (dest / "mq" / "Producer.java").read_text(encoding="utf-8") == "producer=1"
+    assert (dest / "mq" / "nested" / "deep.txt").read_text(encoding="utf-8") == "deep"
+    assert (dest / "mixed" / "gated.txt").read_text(encoding="utf-8") == "gated"
+    assert not list(dest.rglob("jforge.yml"))
+
+
+def test_dir_with_all_files_gated_out_vanishes(tmp_path: Path) -> None:
+    root = tmp_path / "template"
+    src = root / "src"
+    src.mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    solo = src / "solo"
+    solo.mkdir()
+    (solo / "jforge.yml").write_text(
+        "files:\n  only.txt:\n    when: \"'rabbit' in services\"\n", encoding="utf-8"
+    )
+    (solo / "only.txt").write_text("x", encoding="utf-8")
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"services": []})
+    assert not (dest / "solo").exists()
+
+
+def test_files_entry_missing_file_raises(tmp_path: Path) -> None:
+    root = tmp_path / "template"
+    src = root / "src"
+    src.mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (src / "jforge.yml").write_text('files:\n  ghost.txt:\n    when: "true"\n', encoding="utf-8")
+    dest = tmp_path / "dest"
+    with pytest.raises(InvalidTemplateConfigException, match="ghost.txt"):
+        render_template(root, dest, {})
+    assert not dest.exists()
+
+
+def test_child_config_not_evaluated_in_pruned_subtree(tmp_path: Path) -> None:
+    root = tmp_path / "template"
+    src = root / "src"
+    parent = src / "parent"
+    child = parent / "child"
+    child.mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (parent / "jforge.yml").write_text("when: \"'rabbit' in services\"\n", encoding="utf-8")
+    (child / "jforge.yml").write_text("::: not a mapping\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"services": ["other"]})
+    assert not (dest / "parent").exists()
+
+
+def test_dir_gate_unknown_variable_raises(tmp_path: Path) -> None:
+    root = tmp_path / "template"
+    src = root / "src"
+    src.mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (src / "jforge.yml").write_text("when: \"'x' in nosuch\"\n", encoding="utf-8")
+    dest = tmp_path / "dest"
+    with pytest.raises(InvalidTemplateConfigException, match="nosuch"):
+        render_template(root, dest, {})
+    assert not dest.exists()
+
+
+def test_gate_in_placeholder_dir(tmp_path: Path) -> None:
+    root = tmp_path / "template"
+    pkg = root / "src" / "{{ service_name }}" / "mq"
+    pkg.mkdir(parents=True)
+    (root / "manifest.yml").write_text("meta:\n  name: t\n", encoding="utf-8")
+    (pkg / "jforge.yml").write_text("when: \"'rabbit' in services\"\n", encoding="utf-8")
+    (pkg / "Config.java").write_text("c={{ service_name }}", encoding="utf-8")
+    dest = tmp_path / "dest"
+    render_template(root, dest, {"service_name": "svc", "services": ["rabbit"]})
+    assert (dest / "svc" / "mq" / "Config.java").read_text(encoding="utf-8") == "c=svc"
+    assert not list(dest.rglob("jforge.yml"))
+    dest_off = tmp_path / "dest_off"
+    render_template(root, dest_off, {"service_name": "svc", "services": []})
+    assert not (dest_off / "svc" / "mq").exists()

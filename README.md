@@ -53,7 +53,14 @@ variables:
   - `prompt` (optional) - text shown when the value is asked interactively
     (defaults to the variable name);
   - `default` (optional) - value used when neither `--set` nor an interactive
-    answer provides one.
+    answer provides one. For text kinds (`text`, `choice`, `password`) the
+    default is rendered as a jinja2 template over already-resolved variables,
+    so it may derive from earlier variables (for example
+    `"{{ artifact_id.split('-') | first }}"`). Literal defaults pass through
+    unchanged; `int`/`float`/`confirm` defaults stay literal; `multiselect`
+    defaults are lists and are never rendered. A template default may only
+    reference variables declared earlier in the list; an unknown name is an
+    error.
 
 Variable values are substituted with jinja2 in **both** file contents and
 file/folder names, so a template may contain paths like

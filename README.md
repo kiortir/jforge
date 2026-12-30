@@ -91,6 +91,29 @@ variables:
   are validated against the kind; `password` values are never passed to
   plugins.
 
+### Per-directory configuration (jforge.yml)
+
+Any directory inside `src/` may carry a `jforge.yml` that gates its
+contents on the collected variables:
+
+```yaml
+when: "'sod-messaging-rabbit-lib' in required_services"
+
+files:                          # optional per-file gates
+  RabbitProducerConfig.java:
+    when: "'sod-messaging-rabbit-lib' in required_services"
+```
+
+- `when` - jinja2 expression over template variables; when falsy, the
+  directory with its whole subtree is not written to the generated project.
+  Nested `jforge.yml` files under a pruned directory are not evaluated.
+- `files` - optional mapping of sibling file names; a falsy `when` excludes
+  that file. Every entry must carry a `when`; entries referencing missing
+  files and unknown keys are strict errors.
+- `jforge.yml` files are template metadata and never copied to the output.
+- Rule of thumb: gate whole new files and folders with `jforge.yml`; inject
+  optional lines into always-present files with `{% if %}` inside the file.
+
 ### Template plugins
 
 A template can ship executable plugin files - the only way author code runs
